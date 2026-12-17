@@ -298,6 +298,7 @@ function criarTvHall() {
 // pos = Blender (x, y, z) do centro do aparelho encostado na parede; rotY gira a frente (-z do modelo) para dentro da sala
 const PONTOS_AR = [
   { comodo: 'escritorio', nome: 'Sala 4', pos: [0.818 + 0.004, 4.69, 2.45], rotY: -Math.PI / 2 }, // parede atrás das cadeiras da Sala 4
+  { comodo: 'escritorio', nome: 'Sala de reunião', pos: [-2.662 + 0.004, 4.83, 2.45], rotY: -Math.PI / 2 }, // parede oeste da sala das 4 cadeiras
 ];
 const ares = [];
 const texGota = (() => {
