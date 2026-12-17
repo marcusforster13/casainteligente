@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa Inteligente XPTO</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="cena"></canvas>
+<div id="rotulos"></div>
+
+<div id="carregando">
+  <img class="logo-img" src="img/logo-xpto-branco.png" alt="XPTO inc.">
+  <div class="logo"><span>Casa Inteligente</span></div>
+  <div class="barra"><i id="progresso"></i></div>
+  <p id="msg-carga">Carregando modelo 3D…</p>
+</div>
+
+<header id="topo">
+  <div class="marca"><img src="img/logo-xpto-branco.png" alt="XPTO inc."><span>Casa Inteligente</span></div>
+  <div class="resumo">
+    <div class="chip"><b id="r-hora">--:--</b><small>Hora</small></div>
+    <div class="chip"><b id="r-luzes">0</b><small>Luzes acesas</small></div>
+    <div class="chip"><b id="r-consumo">0 W</b><small>Consumo</small></div>
+    <div class="chip"><b id="r-solar">0 W</b><small>Solar</small></div>
+    <div class="chip"><b id="r-temp">--</b><small>Temp. média</small></div>
+  </div>
+</header>
+
+<aside id="painel">
+  <div class="aba-sel">
+    <button class="aba ativa" data-aba="comodos">Cômodos</button>
+    <button class="aba" data-aba="cenas">Cenas</button>
+    <button class="aba" data-aba="seguranca">Segurança</button>
+  </div>
+  <section id="aba-comodos" class="conteudo-aba"></section>
+  <section id="aba-cenas" class="conteudo-aba oculto"></section>
+  <section id="aba-seguranca" class="conteudo-aba oculto"></section>
+</aside>
+
+<nav id="controles-vista">
+  <button id="bt-teto" class="grande">Abrir teto</button>
+  <button id="bt-dia" title="Alternar dia/noite">Noite</button>
+  <button id="bt-centro" title="Recentralizar a câmera">Centralizar</button>
+</nav>
+
+<div id="dica">Arraste para girar · roda do mouse para zoom · clique num cômodo para acender/apagar · clique numa porta para abrir</div>
+<div id="toast"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,623 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ---------- Cômodos (coordenadas do Blender: x, y no plano; o piso fica em z=0) ---------- */
+const COMODOS = [
+  { id: 'recepcao',   nome: 'Recepção',        x: [-15, -5.3],   y: [-9.9, -5.4], ac: true },
+  { id: 'hall',       nome: 'Hall / Escada',   x: [-10.3, -4.9], y: [-5.4, 1.2],  ac: false },
+  { id: 'atrio',      nome: 'Átrio',           x: [-4.9, 9.7],   y: [-8, -2.4],   ac: false },
+  { id: 'openspace',  nome: 'Open Space',      x: [-4.9, 5.7],   y: [-2.4, 1.2],  ac: true },
+  { id: 'corredor',   nome: 'Corredor',        x: [-9.4, 5.7],   y: [1.2, 2.4],   ac: false },
+  { id: 'escritorio', nome: 'Escritório',      x: [-9.4, 5.7],   y: [2.4, 7.3],   ac: true },
+  { id: 'copa',       nome: 'Copa / Lounge',   x: [-13, -9.4],   y: [1.2, 7.3],   ac: true },
+];
+// centro da luminária (cabeça) de cada poste no Blender: x, y, z da face de baixo
+const POSTES = [[-4.228, -11.664, 4.208], [-10.172, -12.251, 4.208], [-14.984, -12.251, 4.208], [-0.731, -17.271, 4.089]];
+// Blender (x, y, z) -> three (x, z, -y)
+const b2t = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
+
+/* ---------- Estado (salvo no navegador) ---------- */
+const PADRAO = () => ({
+  noite: false, tetoAberto: false,
+  comodos: Object.fromEntries(COMODOS.map(c => [c.id, { luz: false, brilho: 80, kelvin: 3500, ac: false, set: 23 }])),
+  externa: false, portao: true, alarme: false, persianas: 100,
+});
+let E;
+try { E = Object.assign(PADRAO(), JSON.parse(localStorage.getItem('xpto-casa') || '{}')); } catch { E = PADRAO(); }
+for (const c of COMODOS) E.comodos[c.id] ??= PADRAO().comodos[c.id];
+for (const id in E.comodos) if (!COMODOS.some(c => c.id === id)) delete E.comodos[id];
+E.tetoAberto = false; // sempre começa com a vista fechada
+const salvar = () => localStorage.setItem('xpto-casa', JSON.stringify(E));
+const tempAtual = Object.fromEntries(COMODOS.map(c => [c.id, 25 + Math.random() * 2]));
+const presenca = Object.fromEntries(COMODOS.map(c => [c.id, Math.random() < 0.4]));
+
+/* ---------- Renderizador e cena ---------- */
+const canvas = document.getElementById('cena');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+// fundo escuro também de dia (pedido do cliente)
+const CEU_DIA = new THREE.Color('#070a12'), CEU_NOITE = new THREE.Color('#070a12');
+scene.background = CEU_DIA.clone();
+scene.fog = new THREE.Fog(scene.background, 120, 320);
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.3, 800);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.48;
+controls.minDistance = 8; controls.maxDistance = 160;
+
+const hemi = new THREE.HemisphereLight('#dfeaff', '#5b5246', 1.2);
+scene.add(hemi);
+const sol = new THREE.DirectionalLight('#fff3df', 2.6);
+sol.position.set(40, 70, 30);
+sol.castShadow = true;
+sol.shadow.mapSize.set(2048, 2048);
+Object.assign(sol.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 220 });
+sol.shadow.bias = -0.0004;
+scene.add(sol, sol.target);
+sol.target.position.set(-12, 0, -6);
+
+/* ---------- Vistas da câmera ---------- */
+const ALVO = new THREE.Vector3(-12, 0, -6);
+const VISTAS = {
+  fechada: { pos: new THREE.Vector3(40, 30, 58), alvo: new THREE.Vector3(-6, 6, 0) },
+  aberta:  { pos: new THREE.Vector3(-3, 38, 24), alvo: new THREE.Vector3(-3, 0, 1.5) },
+};
+camera.position.copy(VISTAS.fechada.pos); controls.target.copy(VISTAS.fechada.alvo);
+let voo = null;
+function voar(v, dur = 1.6) {
+  voo = { t: 0, dur, p0: camera.position.clone(), a0: controls.target.clone(), p1: v.pos.clone(), a1: v.alvo.clone() };
+}
+const suave = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+/* ---------- Luzes dos cômodos ---------- */
+const kelvinCor = k => {
+  const t = (k - 2700) / (6500 - 2700);
+  return new THREE.Color('#ffb15c').lerp(new THREE.Color('#e4eeff'), THREE.MathUtils.clamp(t, 0, 1));
+};
+const brilhoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const RT = {}; // runtime por cômodo
+for (const c of COMODOS) {
+  const w = c.x[1] - c.x[0], d = c.y[1] - c.y[0];
+  const centro = b2t((c.x[0] + c.x[1]) / 2, (c.y[0] + c.y[1]) / 2, 0);
+  const area = w * d;
+  // várias lâmpadas em cômodos compridos
+  const n = Math.max(1, Math.round(Math.max(w, d) / 6));
+  const luzes = [];
+  for (let i = 0; i < n; i++) {
+    const f = (i + .5) / n;
+    const p = w >= d ? b2t(c.x[0] + w * f, (c.y[0] + c.y[1]) / 2, 2.7) : b2t((c.x[0] + c.x[1]) / 2, c.y[0] + d * f, 2.7);
+    const L = new THREE.PointLight('#ffd9a0', 0, Math.max(w, d) / n * 1.6 + 4, 1.4);
+    L.position.copy(p); scene.add(L); luzes.push(L);
+  }
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#ffcf80', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glow = new THREE.Mesh(brilhoGeo, glowMat);
+  glow.scale.set(w * .96, 1, d * .96); glow.position.copy(centro).setY(0.06); glow.renderOrder = 2;
+  scene.add(glow);
+  RT[c.id] = { luzes, glow, centro, area, nivel: 0, cor: new THREE.Color() };
+}
+const postes = POSTES.map(([x, y, z]) => {
+  // spot saindo da luminária para baixo, com um pouco de abertura
+  const L = new THREE.SpotLight('#ffc98a', 0, 22, Math.PI / 3.2, .55, 1.4);
+  L.position.copy(b2t(x, y, z - 0.03)); L.target.position.copy(b2t(x, y, 0)); scene.add(L, L.target);
+  return L;
+});
+const lentesPoste = []; // material da lente (Material.057) acende junto
+
+/* ---------- Carregar o modelo ---------- */
+const teto = [], vidros = [];
+const draco = new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+const loader = new GLTFLoader().setDRACOLoader(draco);
+const barra = document.getElementById('progresso');
+loader.load('modelo/casa.glb', gltf => {
+  const raiz = gltf.scene;
+  raiz.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    let nome = o.name, p = o;
+    while (p && !/^TETO_/.test(p.name)) p = p.parent;
+    if (p) {
+      o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+      // só fica transparente durante a animação (opaco fechado evita peças sumirem por ordem de desenho)
+      for (const m of [].concat(o.material)) { m.userData.op = m.opacity; m.userData.transp = m.transparent; }
+      teto.push(o);
+    }
+    for (const m of [].concat(o.material)) {
+      if (/glass|vidro/i.test(m.name)) {
+        m.transparent = true; m.depthWrite = false; m.opacity = Math.min(m.opacity, .45);
+        m.userData.transp = true; m.userData.op = m.opacity; vidros.push(m);
+      }
+    }
+  });
+  scene.add(raiz);
+  raiz.updateMatrixWorld(true);
+  aplicarGrama(raiz);
+  aplicarPortoes(raiz);
+  criarPainel();
+  criarTela();
+  criarTelao();
+  criarTvHall();
+  montarPortas(raiz);
+  // cópia duplicada da porta da Sala 2 (bloco de vidro com maçaneta) no mesmo vão: ficava parada quando a porta abria
+  const dup = raiz.getObjectByName('Plane015'); if (dup) dup.visible = false;
+  // TV da sala de trás (Vert.122) atravessava 5 mm a parede e aparecia por trás da TV da sala vizinha: recua 1,2 cm
+  const tvTras = raiz.getObjectByName('Vert122'); if (tvTras) { tvTras.position.x -= 0.012; tvTras.updateMatrixWorld(true); }
+  // outros móveis que passavam da parede (em metros, coordenadas do Blender: dx, dy)
+  const RECUOS = {
+    Vert025: [0.012, 0],    // rack embaixo da TV: fundo aparecia na sala vizinha
+    Vert026: [0, -0.045],   // móvel de madeira do corredor entrava na sala
+    Vert039: [0, -0.02],    // TV da parede do fundo
+    Vert036: [0, -0.027],   // TV da parede do fundo
+  };
+  for (const [nome, [dx, dy]] of Object.entries(RECUOS)) {
+    const o = raiz.getObjectByName(nome); if (!o) { console.warn('objeto não encontrado:', nome); continue; }
+    o.position.x += dx; o.position.z -= dy; o.updateMatrixWorld(true); // y do Blender = -z do three
+  }
+  // lentes das luminárias dos postes: emissivo controlado pela iluminação externa
+  raiz.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = [].concat(o.material).map(m => {
+      if (m.name !== 'Material.057') return m;
+      const n = m.clone(); n.emissive = new THREE.Color('#ffd9a0'); n.emissiveIntensity = 0; lentesPoste.push(n); return n;
+    });
+    if (o.material.length === 1) o.material = o.material[0];
+  });
+  const tris = (() => { let n = 0; raiz.traverse(o => { if (o.isMesh) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); return n; })();
+  console.log('modelo carregado:', Math.round(tris).toLocaleString(), 'triângulos;', teto.length, 'peças de teto');
+  document.getElementById('carregando').classList.add('sumir');
+  aplicarTudo(true);
+}, ev => {
+  if (ev.total) barra.style.width = (ev.loaded / ev.total * 100).toFixed(0) + '%';
+  else document.getElementById('msg-carga').textContent = `Carregando modelo 3D… ${(ev.loaded / 1e6).toFixed(1)} MB`;
+}, err => {
+  document.getElementById('msg-carga').textContent = 'Erro ao carregar o modelo: ' + err.message;
+});
+
+/* ---------- Grama nos canteiros (no Blender era grama procedural, que não vai para o GLB) ---------- */
+function aplicarGrama(raiz) {
+  const tex = new THREE.TextureLoader().load('img/grama.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1, color: '#d8e8c8' });
+  const p = new THREE.Vector3(), TAM = 2.5; // a textura se repete a cada 2,5 m
+  raiz.traverse(o => {
+    if (!o.isMesh || !/grass|grama/i.test([].concat(o.material)[0]?.name || '')) return;
+    const pos = o.geometry.attributes.position, uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); // UV pelo mundo: mesma escala nos dois canteiros
+      uv[i * 2] = p.x / TAM; uv[i * 2 + 1] = p.z / TAM;
+    }
+    o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    o.material = mat;
+  });
+}
+
+/* ---------- Portões de enrolar da ala (Vert.081 / Vert.082, Material.030, 3,65 x 3,24 m) ---------- */
+function aplicarPortoes(raiz) {
+  const tex = new THREE.TextureLoader().load('img/portao.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const p = new THREE.Vector3();
+  raiz.traverse(o => {
+    if (!o.isMesh || [].concat(o.material)[0]?.name !== 'Material.030') return;
+    o.geometry.computeBoundingBox();
+    const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+    const pos = o.geometry.attributes.position, uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) { // a imagem inteira cobre o portão
+      p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      uv[i * 2] = (p.x - bb.min.x) / (bb.max.x - bb.min.x || 1);
+      uv[i * 2 + 1] = (p.y - bb.min.y) / (bb.max.y - bb.min.y || 1);
+    }
+    o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const m = new THREE.MeshStandardMaterial({ map: tex, roughness: .6, metalness: .3, side: THREE.DoubleSide });
+    m.userData.op = 1; m.userData.transp = false; // faz parte do grupo do teto (some ao abrir)
+    o.material = m;
+  });
+}
+
+/* ---------- Painel XPTO na parede branca da fachada (Vert.072: x 6.47–9.75, y -2.5, z 0–4.36) ---------- */
+function criarPainel() {
+  const tex = new THREE.TextureLoader().load('img/painel-xpto.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const X0 = 6.47, X1 = 9.75, ALT = 4.36, CORTE = 3.1, FRENTE = -2.5 - 0.015;
+  const parte = (z0, z1, nome) => {
+    const g = new THREE.PlaneGeometry(X1 - X0, z1 - z0);
+    const uv = g.attributes.uv; // mostra só a faixa da imagem que cabe nessa altura
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) ? z1 / ALT : z0 / ALT);
+    const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .35, roughness: .55 });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = nome; mesh.receiveShadow = true;
+    mesh.position.copy(b2t((X0 + X1) / 2, FRENTE, (z0 + z1) / 2));
+    scene.add(mesh);
+    return mesh;
+  };
+  parte(0, CORTE, 'painel_xpto');
+  const topo = parte(CORTE, ALT, 'TETO_painel_xpto'); // some junto com o teto
+  topo.material.userData.op = 1; topo.material.userData.transp = false;
+  teto.push(topo);
+}
+
+/* ---------- Tela do corredor (Vert.030: área da tela x -2.98..-2.31, z 0.84..2.03, parede y≈2.38) ---------- */
+function criarTela() {
+  const tex = new THREE.TextureLoader().load('img/tela-anonovo.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .45, roughness: .35 });
+  const geo = new THREE.PlaneGeometry(0.673, 1.194);
+  // o painel vai de y 2.341 a 2.409 no Blender: um lado olha para o open space (-y), o outro para o escritório (+y)
+  for (const [y, virar] of [[2.341 - 0.004, false], [2.409 + 0.004, true]]) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.copy(b2t(-2.646, y, 1.435));
+    if (virar) m.rotation.y = Math.PI; // -y no Blender = +z no three (frente padrão do plano)
+    scene.add(m);
+  }
+}
+
+/* ---------- Telão do hall (Vert.012): mosaico de câmeras de segurança nos dois lados ---------- */
+function criarTelao() {
+  const tex = new THREE.TextureLoader().load('img/telao-cftv.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .55, roughness: .8, metalness: 0 });
+  const geo = new THREE.PlaneGeometry(3.534, 1.297);
+  // painel levemente inclinado, normais do modelo invertidas: a superfície do lado +x (open space) fica em x≈-4.807, a do -x (hall) em x≈-4.889
+  for (const [x, nx, nz] of [[-4.807 + 0.008, 1, -0.07], [-4.889 - 0.008, -1, 0.07]]) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.copy(b2t(x, -0.651, 2.4735));
+    m.lookAt(m.position.clone().add(b2t(nx, 0, nz)));
+    scene.add(m);
+  }
+}
+
+/* ---------- TV do hall (Vert.068): tela preta com o logo ---------- */
+function criarTvHall() {
+  const tex = new THREE.TextureLoader().load('img/tv-hall.jpg');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .5, roughness: .5 });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.602, 0.901), mat);
+  m.position.copy(b2t(-8.098, -2.572 - 0.004, 2.0495)); // a tela olha para -y no Blender = frente padrão do plano
+  scene.add(m);
+}
+
+/* ---------- Portas de vidro do corredor: giram na dobradiça (lado oposto à maçaneta) para dentro das salas ---------- */
+const portas = [];
+const PECAS_PORTA = { Plane006: ['Vert045', 'Cylinder', 'Cylinder001'] };
+function montarPortas(raiz) {
+  for (const nome of ['Plane005', 'Plane016', 'Plane017', 'Plane006']) {
+    const no = raiz.getObjectByName(nome);
+    if (!no) { console.warn('porta não encontrada:', nome); continue; }
+    const caixa = new THREE.Box3().setFromObject(no);
+    // maçaneta fica no lado +x: dobradiça no lado -x, no meio da espessura do vidro
+    const pivo = new THREE.Group();
+    pivo.position.set(caixa.min.x + 0.01, 0, (caixa.min.z + caixa.max.z) / 2);
+    scene.add(pivo); pivo.updateMatrixWorld(true);
+    pivo.attach(no);
+    // peças soltas no modelo que pertencem à porta (maçaneta da Sala 4 é separada do vidro)
+    for (const extra of (PECAS_PORTA[nome] || [])) { const p = raiz.getObjectByName(extra); if (p) pivo.attach(p); else console.warn('peça da porta não encontrada:', extra); }
+    const malhas = []; pivo.traverse(o => { if (o.isMesh) malhas.push(o); });
+    // área de clique maior (invisível) que gira junto com a porta: de cima o vidro é só um risco fino
+    const larg = caixa.max.x - caixa.min.x, alt = caixa.max.y - caixa.min.y;
+    const alvo = new THREE.Mesh(new THREE.BoxGeometry(larg, alt, 0.35), new THREE.MeshBasicMaterial({ visible: false }));
+    alvo.position.set(larg / 2, caixa.min.y + alt / 2, 0);
+    pivo.add(alvo); malhas.push(alvo);
+    portas.push({ pivo, malhas, aberta: false, ang: 0 });
+  }
+}
+
+/* ---------- Teto: abrir / fechar ---------- */
+let tetoT = 0; // 0 fechado, 1 aberto
+function aplicarTeto(t) {
+  const e = suave(t);
+  for (const o of teto) {
+    o.visible = e < .995;
+    for (const m of [].concat(o.material)) {
+      const transp = m.userData.transp || e > 0.001;
+      if (m.transparent !== transp) { m.transparent = transp; m.needsUpdate = true; }
+      m.opacity = m.userData.op * (1 - e);
+    }
+  }
+  for (const g of new Set(teto.map(o => topoTeto(o)))) g.position.y = (g.userData.y0 ??= g.position.y) + e * 22;
+}
+function topoTeto(o) { let p = o; while (p.parent && !/^TETO_/.test(p.name)) p = p.parent; return p; }
+
+/* ---------- Interface ---------- */
+const $ = s => document.querySelector(s);
+const abaComodos = $('#aba-comodos'), abaCenas = $('#aba-cenas'), abaSeg = $('#aba-seguranca');
+let selecionado = null;
+
+function htmlComodo(c) {
+  const s = E.comodos[c.id];
+  return `<div class="comodo" id="cm-${c.id}">
+    <div class="comodo-cab">
+      <button class="lamp ${s.luz ? 'on' : ''}" data-acao="luz" title="Acender/apagar">💡</button>
+      <span class="nome">${c.nome}<span class="sub"></span></span>
+      <span style="color:var(--suave)">▾</span>
+    </div>
+    <div class="comodo-corpo">
+      <div class="linha"><label>Brilho</label><input type="range" min="5" max="100" value="${s.brilho}" data-acao="brilho"><span class="val v-brilho">${s.brilho}%</span></div>
+      <div class="linha temp-k"><label>Tom da luz</label><input type="range" min="2700" max="6500" step="100" value="${s.kelvin}" data-acao="kelvin"><span class="val v-kelvin">${s.kelvin}K</span></div>
+      ${c.ac ? `<div class="linha"><label>Ar-condicionado</label>
+        <div class="ac"><button class="mm" data-acao="menos">−</button><span class="set">${s.set}°C</span><button class="mm" data-acao="mais">+</button></div>
+        <button class="chave frio ${s.ac ? 'on' : ''}" data-acao="ac"></button></div>` : ''}
+      <div class="linha"><label>Sensor</label><span class="pres-txt"></span></div>
+    </div></div>`;
+}
+const NOMES_PORTA = ['Sala 3', 'Sala 2', 'Sala 1', 'Sala 4']; // mesma ordem de montarPortas: Plane005, Plane016, Plane017, Plane006
+abaComodos.innerHTML = COMODOS.map(htmlComodo).join('') + [2, 1, 0, 3].map(i => `<div class="comodo" id="pt-${i}"><div class="comodo-cab">
+    <button class="lamp" data-acao="porta" data-i="${i}">🚪</button>
+    <span class="nome">Porta · ${NOMES_PORTA[i]}<span class="sub">Fechada</span></span></div></div>`).join('') + `
+  <div class="comodo" id="cm-externa"><div class="comodo-cab">
+    <button class="lamp ${E.externa ? 'on' : ''}" data-acao="externa">🏮</button>
+    <span class="nome">Iluminação externa<span class="sub">4 postes</span></span></div></div>`;
+
+abaComodos.addEventListener('click', ev => {
+  const el = ev.target.closest('[data-acao]'), box = ev.target.closest('.comodo');
+  if (!box) return;
+  if (box.id.startsWith('pt-')) { const pt = portas[+box.id.slice(3)]; if (pt) alternarPorta(pt); else aviso('Aguarde o modelo carregar'); return; }
+  const id = box.id.slice(3);
+  if (!el) { if (id !== 'externa') selecionar(id, true); return; }
+  const s = E.comodos[id];
+  switch (el.dataset.acao) {
+    case 'luz': s.luz = !s.luz; break;
+    case 'ac': s.ac = !s.ac; aviso(`Ar-condicionado ${s.ac ? 'ligado' : 'desligado'} · ${nomeDe(id)}`); break;
+    case 'mais': s.set = Math.min(30, s.set + 1); break;
+    case 'menos': s.set = Math.max(16, s.set - 1); break;
+    case 'externa': E.externa = !E.externa; break;
+    default: return;
+  }
+  aplicarTudo();
+});
+abaComodos.addEventListener('input', ev => {
+  const el = ev.target, box = el.closest('.comodo'); if (!box) return;
+  const s = E.comodos[box.id.slice(3)];
+  if (el.dataset.acao === 'brilho') { s.brilho = +el.value; s.luz = true; }
+  if (el.dataset.acao === 'kelvin') { s.kelvin = +el.value; s.luz = true; }
+  aplicarTudo();
+});
+
+const CENAS = [
+  { ic: '☀️', nome: 'Expediente', desc: 'Todas as luzes em tom neutro, ar a 23°C', f: () => COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: true, brilho: 90, kelvin: 4500, ac: c.ac, set: 23 })) },
+  { ic: '🎬', nome: 'Reunião', desc: 'Escritório com luz baixa, resto apagado', f: () => COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: c.id === 'escritorio' || c.id === 'corredor', brilho: c.id === 'escritorio' ? 35 : 50, kelvin: 3000 })) },
+  { ic: '🌙', nome: 'Noite', desc: 'Só recepção e área externa, luz quente', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: c.id === 'recepcao', brilho: 40, kelvin: 2700, ac: false })); E.externa = true; } },
+  { ic: '⏻', nome: 'Apagar tudo', desc: 'Desliga luzes e ar-condicionado', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: false, ac: false })); E.externa = false; } },
+  { ic: '🔒', nome: 'Saindo', desc: 'Apaga tudo, tranca o portão e arma o alarme', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: false, ac: false })); E.portao = true; E.alarme = true; E.externa = true; } },
+];
+abaCenas.innerHTML = CENAS.map((c, i) => `<button class="cena-bt" data-i="${i}"><span class="ic">${c.ic}</span><span><b>${c.nome}</b><small>${c.desc}</small></span></button>`).join('');
+abaCenas.addEventListener('click', ev => {
+  const b = ev.target.closest('.cena-bt'); if (!b) return;
+  const c = CENAS[b.dataset.i]; c.f(); aplicarTudo(); aviso(`Cena “${c.nome}” ativada`);
+});
+
+function desenharSeguranca() {
+  abaSeg.innerHTML = `
+    <div class="disp"><span class="ic">${E.portao ? '🔒' : '🔓'}</span><span class="info"><b>Porta principal</b><small class="${E.portao ? 'estado-ok' : 'estado-alerta'}">${E.portao ? 'Trancada' : 'Destrancada'}</small></span><button class="chave ${E.portao ? 'on' : ''}" data-s="portao"></button></div>
+    <div class="disp"><span class="ic">🚨</span><span class="info"><b>Alarme</b><small class="${E.alarme ? 'estado-ok' : ''}">${E.alarme ? 'Armado' : 'Desarmado'}</small></span><button class="chave ${E.alarme ? 'on' : ''}" data-s="alarme"></button></div>
+    <div class="disp"><span class="ic">🪟</span><span class="info"><b>Persianas</b><small>${E.persianas}% abertas</small></span></div>
+    <div class="linha" style="margin:-4px 4px 14px"><input type="range" min="0" max="100" value="${E.persianas}" data-s="persianas"></div>
+    <div class="disp"><span class="ic">🔋</span><span class="info"><b>Gerador solar</b><small id="solar-txt"></small></span></div>
+    <div class="disp"><span class="ic">📷</span><span class="info"><b>Câmeras</b><small class="estado-ok">4 online · gravando</small></span></div>`;
+}
+abaSeg.addEventListener('click', ev => {
+  const b = ev.target.closest('.chave[data-s]'); if (!b) return;
+  const k = b.dataset.s; E[k] = !E[k];
+  if (k === 'alarme') aviso(E.alarme ? 'Alarme armado' : 'Alarme desarmado');
+  if (k === 'portao') aviso(E.portao ? 'Porta trancada' : 'Porta destrancada');
+  aplicarTudo();
+});
+abaSeg.addEventListener('input', ev => {
+  if (ev.target.dataset.s === 'persianas') { E.persianas = +ev.target.value; ev.target.closest('.linha').previousElementSibling.querySelector('small').textContent = `${E.persianas}% abertas`; salvar(); aplicarVidros(); }
+});
+
+document.querySelectorAll('.aba').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.aba').forEach(x => x.classList.toggle('ativa', x === b));
+  document.querySelectorAll('.conteudo-aba').forEach(x => x.classList.toggle('oculto', x.id !== 'aba-' + b.dataset.aba));
+});
+
+$('#bt-teto').onclick = () => {
+  E.tetoAberto = !E.tetoAberto;
+  voar(E.tetoAberto ? VISTAS.aberta : VISTAS.fechada, 1.8);
+  aplicarTudo();
+};
+$('#bt-dia').onclick = () => { E.noite = !E.noite; aplicarTudo(); };
+$('#bt-centro').onclick = () => voar(E.tetoAberto ? VISTAS.aberta : VISTAS.fechada, 1.2);
+
+const nomeDe = id => COMODOS.find(c => c.id === id)?.nome ?? id;
+let toastT;
+function aviso(txt) {
+  const t = $('#toast'); t.textContent = txt; t.classList.add('mostra');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('mostra'), 1800);
+}
+function selecionar(id, alternar = false) {
+  const box = document.getElementById('cm-' + id);
+  const aberto = box.classList.contains('aberto');
+  document.querySelectorAll('.comodo').forEach(b => b.classList.remove('sel', 'aberto'));
+  selecionado = (alternar && aberto) ? null : id;
+  if (selecionado) { box.classList.add('sel', 'aberto'); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  document.querySelectorAll('.rot').forEach(r => r.classList.toggle('sel', r.dataset.id === selecionado));
+}
+
+/* ---------- Rótulos 3D ---------- */
+const rotulos = $('#rotulos');
+for (const c of COMODOS) {
+  const r = document.createElement('div');
+  r.className = 'rot escondido'; r.dataset.id = c.id;
+  r.innerHTML = `<span class="b">💡</span>${c.nome}<span class="extra"></span>`;
+  r.onclick = () => { E.comodos[c.id].luz = !E.comodos[c.id].luz; selecionar(c.id); aplicarTudo(); };
+  rotulos.appendChild(r);
+  RT[c.id].rot = r;
+}
+
+/* ---------- Clique no 3D ---------- */
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+const PISO = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05);
+let baixo = null;
+canvas.addEventListener('pointerdown', e => baixo = [e.clientX, e.clientY]);
+function alternarPorta(pt) {
+  pt.aberta = !pt.aberta;
+  const i = portas.indexOf(pt), card = document.getElementById('pt-' + i);
+  if (card) { card.querySelector('.lamp').classList.toggle('on', pt.aberta); card.querySelector('.sub').textContent = pt.aberta ? 'Aberta' : 'Fechada'; }
+  aviso(`Porta · ${NOMES_PORTA[i]}: ${pt.aberta ? 'aberta' : 'fechada'}`);
+}
+// mãozinha do mouse em cima de uma porta
+canvas.addEventListener('pointermove', e => {
+  if (e.buttons || !portas.length) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas), false).length ? 'pointer' : '';
+});
+canvas.addEventListener('pointerup', e => {
+  if (!baixo || Math.hypot(e.clientX - baixo[0], e.clientY - baixo[1]) > 5) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  // clicou numa porta? abre/fecha
+  const hit = ray.intersectObjects(portas.flatMap(p => p.malhas), false)[0];
+  if (hit) {
+    alternarPorta(portas.find(p => p.malhas.includes(hit.object)));
+    return;
+  }
+  // ponto no piso (y = 0) -> qual cômodo contém esse ponto
+  const p = ray.ray.intersectPlane(PISO, new THREE.Vector3());
+  if (!p) return;
+  const bx = p.x, by = -p.z;
+  const c = COMODOS.find(c => bx >= c.x[0] && bx <= c.x[1] && by >= c.y[0] && by <= c.y[1]);
+  if (!c) return;
+  if (!E.tetoAberto) { aviso('Abra o teto para controlar os cômodos'); return; }
+  const id = c.id;
+  E.comodos[id].luz = !E.comodos[id].luz;
+  selecionar(id);
+  aviso(`${nomeDe(id)}: luz ${E.comodos[id].luz ? 'acesa' : 'apagada'}`);
+  aplicarTudo();
+});
+
+/* ---------- Aplicar estado ---------- */
+let noiteT = E.noite ? 1 : 0;
+function aplicarVidros() {
+  for (const m of vidros) { m.userData.op = .2 + (1 - E.persianas / 100) * .7; m.opacity = m.userData.op; }
+  if (tetoT > 0) aplicarTeto(tetoT);
+}
+function aplicarTudo(primeira = false) {
+  salvar();
+  $('#bt-teto').textContent = E.tetoAberto ? 'Fechar teto' : 'Abrir teto';
+  $('#bt-dia').textContent = E.noite ? 'Dia' : 'Noite';
+  for (const c of COMODOS) {
+    const s = E.comodos[c.id], box = document.getElementById('cm-' + c.id);
+    box.querySelector('.lamp').classList.toggle('on', s.luz);
+    box.querySelector('.sub').textContent = (s.luz ? `Acesa · ${s.brilho}%` : 'Apagada') + (c.ac ? ` · ${s.ac ? '❄ ' + s.set + '°C' : 'ar desligado'}` : '');
+    box.querySelector('[data-acao=brilho]').value = s.brilho; box.querySelector('.v-brilho').textContent = s.brilho + '%';
+    box.querySelector('[data-acao=kelvin]').value = s.kelvin; box.querySelector('.v-kelvin').textContent = s.kelvin + 'K';
+    if (c.ac) { box.querySelector('.set').textContent = s.set + '°C'; box.querySelector('[data-acao=ac]').classList.toggle('on', s.ac); }
+    box.querySelector('.pres-txt').innerHTML = presenca[c.id] ? '<span class="estado-ok">● Presença detectada</span>' : '<span style="color:var(--suave)">○ Vazio</span>';
+    const r = RT[c.id].rot;
+    r.classList.toggle('on', s.luz);
+    r.querySelector('.extra').innerHTML = (s.ac ? ` <span class="ac-ic">❄${s.set}°</span>` : '') + (presenca[c.id] ? ' <span class="pres"></span>' : '');
+  }
+  document.querySelector('#cm-externa .lamp').classList.toggle('on', E.externa);
+  desenharSeguranca();
+  aplicarVidros();
+  atualizarResumo();
+}
+
+function atualizarResumo() {
+  let w = 0, acesas = 0;
+  for (const c of COMODOS) {
+    const s = E.comodos[c.id];
+    if (s.luz) { acesas++; w += RT[c.id].area * 9 * s.brilho / 100; }
+    if (s.ac) w += 1400;
+  }
+  if (E.externa) w += 4 * 80;
+  const solar = E.noite ? 0 : 3200 + Math.round(Math.sin(Date.now() / 9e4) * 300);
+  $('#r-luzes').textContent = acesas;
+  $('#r-consumo').textContent = w >= 1000 ? (w / 1000).toFixed(1) + ' kW' : Math.round(w) + ' W';
+  $('#r-solar').textContent = solar >= 1000 ? (solar / 1000).toFixed(1) + ' kW' : solar + ' W';
+  const ts = Object.values(tempAtual); $('#r-temp').textContent = (ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(1) + '°C';
+  const st = document.getElementById('solar-txt'); if (st) st.textContent = E.noite ? 'Sem geração (noite) · bateria 82%' : `Gerando ${(solar / 1000).toFixed(1)} kW · bateria 82%`;
+  const d = new Date(); $('#r-hora').textContent = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+setInterval(() => {
+  // o ar-condicionado puxa a temperatura para o valor ajustado
+  for (const c of COMODOS) {
+    const s = E.comodos[c.id], alvo = s.ac ? s.set : (E.noite ? 22.5 : 26.5);
+    tempAtual[c.id] += (alvo - tempAtual[c.id]) * 0.08;
+  }
+  if (Math.random() < .15) { const c = COMODOS[Math.floor(Math.random() * COMODOS.length)]; presenca[c.id] = !presenca[c.id]; aplicarTudo(); }
+  atualizarResumo();
+}, 2000);
+
+/* ---------- Loop ---------- */
+const v = new THREE.Vector3(), relogio = new THREE.Clock();
+function quadro() {
+  const dt = Math.min(relogio.getDelta(), .05);
+  if (voo) {
+    voo.t += dt / voo.dur; const k = suave(Math.min(voo.t, 1));
+    camera.position.lerpVectors(voo.p0, voo.p1, k); controls.target.lerpVectors(voo.a0, voo.a1, k);
+    if (voo.t >= 1) voo = null;
+  }
+  controls.update();
+
+  // teto
+  const alvoT = E.tetoAberto ? 1 : 0;
+  if (tetoT !== alvoT) { tetoT += Math.sign(alvoT - tetoT) * dt / 1.4; tetoT = THREE.MathUtils.clamp(tetoT, 0, 1); aplicarTeto(tetoT); }
+
+  // portas (abrem ~95° para dentro das salas: +rotação em y leva a folha para -z do three = +y do Blender)
+  for (const p of portas) {
+    p.ang += ((p.aberta ? 1.65 : 0) - p.ang) * Math.min(1, dt * 4);
+    p.pivo.rotation.y = p.ang;
+  }
+
+  // dia / noite
+  noiteT += ((E.noite ? 1 : 0) - noiteT) * Math.min(1, dt * 3);
+  scene.background.copy(CEU_DIA).lerp(CEU_NOITE, noiteT); scene.fog.color.copy(scene.background);
+  hemi.intensity = THREE.MathUtils.lerp(1.2, .12, noiteT);
+  sol.intensity = THREE.MathUtils.lerp(2.6, 0.04, noiteT);
+  scene.environmentIntensity = THREE.MathUtils.lerp(.8, .08, noiteT);
+  const fatorLuz = THREE.MathUtils.lerp(.55, 1, noiteT); // luz artificial aparece mais à noite
+
+  for (const c of COMODOS) {
+    const s = E.comodos[c.id], r = RT[c.id];
+    const alvo = s.luz ? s.brilho / 100 : 0;
+    r.nivel += (alvo - r.nivel) * Math.min(1, dt * 6);
+    r.cor.copy(kelvinCor(s.kelvin));
+    const porLamp = (r.area / r.luzes.length) * 0.9 * r.nivel * fatorLuz;
+    for (const L of r.luzes) { L.intensity = porLamp; L.color.copy(r.cor); }
+    r.glow.material.color.copy(r.cor);
+    r.glow.material.opacity = r.nivel * (.07 + .2 * noiteT) * tetoT;
+
+    // rótulo
+    v.copy(r.centro).setY(1.2).project(camera);
+    const vis = tetoT > .9 && v.z < 1;
+    r.rot.classList.toggle('escondido', !vis);
+    if (vis) r.rot.style.left = (v.x * .5 + .5) * innerWidth + 'px', r.rot.style.top = (-v.y * .5 + .5) * innerHeight + 'px';
+  }
+  for (const L of postes) L.intensity += ((E.externa ? 90 * (0.3 + noiteT) : 0) - L.intensity) * Math.min(1, dt * 5);
+  const brilhoLente = postes.length ? postes[0].intensity / (90 * 1.3) : 0;
+  for (const m of lentesPoste) m.emissiveIntensity = brilhoLente * 3;
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(quadro);
+}
+quadro();
+
+// desloca o centro da imagem para a esquerda, para o painel lateral não cobrir o prédio
+function ajustarTela() {
+  camera.aspect = innerWidth / innerHeight;
+  const painel = innerWidth > 800 ? 354 : 0;
+  camera.setViewOffset(innerWidth, innerHeight, painel / 2, 0, innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', ajustarTela);
+ajustarTela();
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
