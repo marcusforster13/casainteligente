@@ -149,6 +149,7 @@ loader.load('modelo/casa.glb', gltf => {
   criarTelao();
   criarTvHall();
   montarPortas(raiz);
+  criarArCondicionados();
   // cópia duplicada da porta da Sala 2 (bloco de vidro com maçaneta) no mesmo vão: ficava parada quando a porta abria
   const dup = raiz.getObjectByName('Plane015'); if (dup) dup.visible = false;
   // TV da sala de trás (Vert.122) atravessava 5 mm a parede e aparecia por trás da TV da sala vizinha: recua 1,2 cm
@@ -291,6 +292,65 @@ function criarTvHall() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1.602, 0.901), mat);
   m.position.copy(b2t(-8.098, -2.572 - 0.004, 2.0495)); // a tela olha para -y no Blender = frente padrão do plano
   scene.add(m);
+}
+
+/* ---------- Ar-condicionado split (modelo do cassino) com gotículas quando está ligado ---------- */
+// pos = Blender (x, y, z) do centro do aparelho encostado na parede; rotY gira a frente (-z do modelo) para dentro da sala
+const PONTOS_AR = [
+  { comodo: 'escritorio', nome: 'Sala 4', pos: [0.818 + 0.004, 4.69, 2.45], rotY: -Math.PI / 2 }, // parede atrás das cadeiras da Sala 4
+];
+const ares = [];
+const texGota = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(200,235,255,.8)'); gr.addColorStop(1, 'rgba(160,210,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+function criarArCondicionados() {
+  new GLTFLoader().load('modelo/ar_split.glb', g => {
+    for (const p of PONTOS_AR) {
+      const o = g.scene.clone(true);
+      o.position.copy(b2t(...p.pos)); o.rotation.y = p.rotY;
+      scene.add(o);
+      const malhas = []; o.traverse(m => { if (m.isMesh) malhas.push(m); });
+      const defl = o.getObjectByName('Defletor_movel');
+      // gotículas: partículas no espaço do aparelho, saindo da boca de ar (embaixo, na frente) para frente e para baixo
+      const N = 110, pos = new Float32Array(N * 3), cor = new Float32Array(N * 3), vida = new Float32Array(N), vel = [];
+      for (let i = 0; i < N; i++) { vida[i] = Math.random() * 1.8; vel.push(new THREE.Vector3()); }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(cor, 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+        map: texGota, size: .065, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      pts.frustumCulled = false;
+      o.add(pts);
+      ares.push({ o, malhas, defl, deflRot0: defl ? defl.rotation.x : 0, abre: 0, pts, vida, vel, comodo: p.comodo, nome: p.nome });
+    }
+  }, undefined, e => console.warn('ar-condicionado não carregou:', e));
+}
+function animarAres(dt) {
+  for (const a of ares) {
+    const ligado = !!E.comodos[a.comodo]?.ac;
+    a.abre += ((ligado ? 1 : 0) - a.abre) * Math.min(1, dt * 3);
+    if (a.defl) a.defl.rotation.x = a.deflRot0 - a.abre * .55; // aleta de baixo abre
+    const P = a.pts.geometry.attributes.position, C = a.pts.geometry.attributes.color;
+    for (let i = 0; i < a.vida.length; i++) {
+      a.vida[i] += dt;
+      if (a.vida[i] > 1.8) { // renasce na saída de ar (só sai gota nova com o ar ligado)
+        a.vida[i] = ligado ? Math.random() * .2 : 99;
+        P.setXYZ(i, (Math.random() - .5) * .76, -.11, -.24);
+        a.vel[i].set((Math.random() - .5) * .05, -.12 - Math.random() * .18, -.35 - Math.random() * .3);
+      }
+      if (a.vida[i] > 1.8) { C.setXYZ(i, 0, 0, 0); continue; }
+      const v = a.vel[i]; v.y -= .12 * dt; // cai devagar, como névoa fria
+      P.setXYZ(i, P.getX(i) + v.x * dt, P.getY(i) + v.y * dt, P.getZ(i) + v.z * dt);
+      const t = a.vida[i] / 1.8, k = Math.sin(Math.PI * t) * .9 * a.abre; // aparece e some suave
+      C.setXYZ(i, .75 * k, .9 * k, 1 * k);
+    }
+    P.needsUpdate = true; C.needsUpdate = true;
+  }
 }
 
 /* ---------- Portas de vidro do corredor: giram na dobradiça (lado oposto à maçaneta) para dentro das salas ---------- */
@@ -477,12 +537,21 @@ canvas.addEventListener('pointermove', e => {
   if (e.buttons || !portas.length) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas), false).length ? 'pointer' : '';
+  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas).concat(ares.flatMap(a => a.malhas)), false).length ? 'pointer' : '';
 });
 canvas.addEventListener('pointerup', e => {
   if (!baixo || Math.hypot(e.clientX - baixo[0], e.clientY - baixo[1]) > 5) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
   ray.setFromCamera(ptr, camera);
+  // clicou num ar-condicionado? liga/desliga o ar do cômodo
+  const hitAr = ray.intersectObjects(ares.flatMap(a => a.malhas), false)[0];
+  if (hitAr) {
+    const a = ares.find(x => x.malhas.includes(hitAr.object)), s = E.comodos[a.comodo];
+    s.ac = !s.ac;
+    aviso(`Ar-condicionado ${s.ac ? 'ligado' : 'desligado'} · ${a.nome} (${s.set}°C)`);
+    aplicarTudo();
+    return;
+  }
   // clicou numa porta? abre/fecha
   const hit = ray.intersectObjects(portas.flatMap(p => p.malhas), false)[0];
   if (hit) {
@@ -577,6 +646,8 @@ function quadro() {
     p.ang += ((p.aberta ? 1.65 : 0) - p.ang) * Math.min(1, dt * 4);
     p.pivo.rotation.y = p.ang;
   }
+
+  animarAres(dt);
 
   // dia / noite
   noiteT += ((E.noite ? 1 : 0) - noiteT) * Math.min(1, dt * 3);
