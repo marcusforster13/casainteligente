@@ -30,6 +30,7 @@ try { E = Object.assign(PADRAO(), JSON.parse(localStorage.getItem('xpto-casa') |
 for (const c of COMODOS) E.comodos[c.id] ??= PADRAO().comodos[c.id];
 for (const id in E.comodos) if (!COMODOS.some(c => c.id === id)) delete E.comodos[id];
 E.tetoAberto = false; // sempre começa com a vista fechada
+E.noite = true;       // sempre começa de noite; o botão troca pra dia
 const salvar = () => localStorage.setItem('xpto-casa', JSON.stringify(E));
 const tempAtual = Object.fromEntries(COMODOS.map(c => [c.id, 25 + Math.random() * 2]));
 const presenca = Object.fromEntries(COMODOS.map(c => [c.id, Math.random() < 0.4]));
