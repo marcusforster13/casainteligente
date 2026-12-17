@@ -299,6 +299,7 @@ function criarTvHall() {
 const PONTOS_AR = [
   { comodo: 'escritorio', nome: 'Sala 4', pos: [0.818 + 0.004, 4.69, 2.45], rotY: -Math.PI / 2 }, // parede atrás das cadeiras da Sala 4
   { comodo: 'escritorio', nome: 'Sala de reunião', pos: [-2.662 + 0.004, 4.83, 2.45], rotY: -Math.PI / 2 }, // parede oeste da sala das 4 cadeiras
+  { comodo: 'escritorio', nome: 'Sala da TV', pos: [-6.351 + 0.004, 4.324, 2.62], rotY: -Math.PI / 2 }, // em cima da TV (Vert.100)
 ];
 const ares = [];
 const texGota = (() => {
