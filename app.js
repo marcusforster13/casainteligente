@@ -551,8 +551,8 @@ function portasBanheiro(raiz) {
     m.rotation.y = Math.PI / 2; // olha para +x (lado de fora, hall); a direita da imagem fica em -z
     m.receiveShadow = true; m.name = 'arte_' + nome;
     scene.add(m); porta.attach(m); // acompanha a porta se um dia ela abrir
-    // maçaneta de alavanca dos dois lados, a 1 m do chão, no lado da porta que fica entre as duas
-    const zBorda = nome === 'Vert046' ? c.max.z : c.min.z, sentido = nome === 'Vert046' ? -1 : 1; // alavanca aponta para o meio da porta
+    // maçaneta de alavanca dos dois lados, a 1 m do chão, na borda direita de quem olha de fora (-z)
+    const zBorda = c.min.z, sentido = 1; // alavanca aponta para o meio da porta
     const zM = zBorda + sentido * 0.07;
     for (const lado of [1, -1]) {
       const face = lado > 0 ? c.max.x : c.min.x;
