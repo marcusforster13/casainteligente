@@ -392,15 +392,15 @@ function trocarCadeiras(raiz) {
   raiz.updateMatrixWorld(true);
   const ref = r1.matrixWorld.clone(); ref.elements[12] = 0; ref.elements[14] = 0;
   const inv = ref.invert();
-  const antigas = [];
-  raiz.traverse(o => { if (o.isMesh && /^Office_Chair\d+$/.test(o.name)) antigas.push(o); });
+  // as malhas antigas já saíram do casa.glb na exportação; sobraram os nós-raiz (empties) com posição e rotação de cada cadeira
+  const raizes = [];
+  raiz.traverse(o => { if (!o.isMesh && /^Office_Chair\d*$/.test(o.name)) raizes.push(o); });
   loader.load('modelo/cadeira.glb', g => {
-    for (const velha of antigas) {
+    for (const r of raizes) {
       const nova = g.scene.clone(true);
       nova.matrixAutoUpdate = false;
-      nova.matrix.multiplyMatrices(velha.parent.matrixWorld, inv);
+      nova.matrix.multiplyMatrices(r.matrixWorld, inv);
       scene.add(nova);
-      velha.visible = false;
     }
   }, undefined, e => console.warn('cadeira nova não carregou:', e));
 }
