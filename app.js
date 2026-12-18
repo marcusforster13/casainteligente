@@ -474,6 +474,13 @@ function trocarCadeiras(raiz) {
       const caixa = caixaModelo.clone().applyMatrix4(M);
       return M.premultiply(new THREE.Matrix4().makeTranslation(0, 0.005 - caixa.min.y, 0));
     });
+    // cadeiras extras (sem cadeira no modelo): mesa de madeira da sala do rack (x -8.46..-7.25, z -7.12..-4.72), duas de cada lado
+    // giro igual ao das cadeiras do Open Space: ~167° olha para +x (lado oeste da mesa), ~-13° olha para -x (lado leste)
+    for (const [x, z, graus] of [[-8.82, -6.5, 172], [-8.82, -5.32, 176], [-6.9, -6.5, -6], [-6.9, -5.32, -9]]) {
+      const M = new THREE.Matrix4().makeRotationY(graus * Math.PI / 180).setPosition(x, 0, z);
+      const caixa = caixaModelo.clone().applyMatrix4(M);
+      mats.push(M.premultiply(new THREE.Matrix4().makeTranslation(0, 0.005 - caixa.min.y, 0)));
+    }
     instanciar(g.scene, mats);
   }, undefined, e => console.warn('cadeira nova não carregou:', e));
 }
