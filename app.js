@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -118,9 +119,10 @@ const lentesPoste = []; // material da lente (Material.057) acende junto
 /* ---------- Carregar o modelo ---------- */
 const teto = [], vidros = [];
 const draco = new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-const loader = new GLTFLoader().setDRACOLoader(draco);
+const ktx2 = new KTX2Loader().setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/').detectSupport(renderer);
+const loader = new GLTFLoader().setDRACOLoader(draco).setKTX2Loader(ktx2);
 const barra = document.getElementById('progresso');
-loader.load('modelo/casa.glb', gltf => {
+loader.load(new URLSearchParams(location.search).has('ktx') ? 'modelo/casa_ktx2.glb' : 'modelo/casa.glb', gltf => {
   const raiz = gltf.scene;
   raiz.traverse(o => {
     if (!o.isMesh) return;
@@ -153,6 +155,8 @@ loader.load('modelo/casa.glb', gltf => {
   criarArCondicionados();
   trocarMonitores(raiz);
   trocarCadeiras(raiz);
+  colocarRack();
+  portasBanheiro(raiz);
   // cópia duplicada da porta da Sala 2 (bloco de vidro com maçaneta) no mesmo vão: ficava parada quando a porta abria
   const dup = raiz.getObjectByName('Plane015'); if (dup) dup.visible = false;
   // TV da sala de trás (Vert.122) atravessava 5 mm a parede e aparecia por trás da TV da sala vizinha: recua 1,2 cm
@@ -160,6 +164,7 @@ loader.load('modelo/casa.glb', gltf => {
   // outros móveis que passavam da parede (em metros, coordenadas do Blender: dx, dy)
   const RECUOS = {
     Vert025: [0.012, 0],    // rack embaixo da TV: fundo aparecia na sala vizinha
+    Vert050: [0.015, 0],    // balcão de madeira do hall: lateral no mesmo plano da parede (Vert044) piscava através dela
     Vert026: [0, -0.045],   // móvel de madeira do corredor entrava na sala
     Vert039: [0, -0.02],    // TV da parede do fundo
     Vert036: [0, -0.027],   // TV da parede do fundo
@@ -515,6 +520,38 @@ function montarPortas(raiz) {
     pivo.add(alvo); malhas.push(alvo);
     portas.push({ pivo, malhas, aberta: false, ang: 0 });
   }
+}
+
+/* ---------- Portas dos banheiros (parede x≈-6.62, de frente para o hall): arte XPTO no lado do hall ---------- */
+function portasBanheiro(raiz) {
+  for (const [nome, img] of [['Vert046', 'porta-banheiro-masc.jpg'], ['Vert033', 'porta-banheiro-fem.jpg']]) {
+    const porta = raiz.getObjectByName(nome); if (!porta) { console.warn('porta do banheiro não encontrada:', nome); continue; }
+    const c = new THREE.Box3().setFromObject(porta);
+    const tex = new THREE.TextureLoader().load('img/' + img);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(c.max.z - c.min.z, c.max.y - c.min.y),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }));
+    m.position.set(c.min.x - 0.003, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
+    m.rotation.y = -Math.PI / 2; // olha para -x (hall); a direita da imagem fica em +z
+    m.receiveShadow = true; m.name = 'arte_' + nome;
+    scene.add(m); porta.attach(m); // acompanha a porta se um dia ela abrir
+  }
+}
+
+/* ---------- Rack de rede: sala da mesa de madeira (x -9.28..-6.42), canto ao lado da porta, de frente para a sala ---------- */
+function colocarRack() {
+  loader.load('modelo/rack.glb', g => {
+    const r = g.scene;
+    r.rotation.y = Math.PI; // frente do modelo (+z) virada para dentro da sala (-z no three)
+    r.updateMatrixWorld(true);
+    const c = new THREE.Box3().setFromObject(r);
+    // encosta na parede do corredor (z -2.5) e na parede oeste (x -9.28), 2 cm de folga
+    r.position.set(-9.28 + 0.02 - c.min.x, -c.min.y + 0.002, -2.5 - 0.02 - c.max.z);
+    r.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    r.name = 'rack_rede';
+    scene.add(r);
+  }, undefined, e => console.warn('rack não carregou', e));
 }
 
 /* ---------- Teto: abrir / fechar ---------- */
