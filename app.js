@@ -151,6 +151,7 @@ loader.load('modelo/casa.glb', gltf => {
   montarPortas(raiz);
   criarArCondicionados();
   trocarMonitores(raiz);
+  trocarCadeiras(raiz);
   // cópia duplicada da porta da Sala 2 (bloco de vidro com maçaneta) no mesmo vão: ficava parada quando a porta abria
   const dup = raiz.getObjectByName('Plane015'); if (dup) dup.visible = false;
   // TV da sala de trás (Vert.122) atravessava 5 mm a parede e aparecia por trás da TV da sala vizinha: recua 1,2 cm
@@ -161,6 +162,7 @@ loader.load('modelo/casa.glb', gltf => {
     Vert026: [0, -0.045],   // móvel de madeira do corredor entrava na sala
     Vert039: [0, -0.02],    // TV da parede do fundo
     Vert036: [0, -0.027],   // TV da parede do fundo
+    Vert078: [0, -0.16],    // viga cinza da frente do Open Space: na ponta oeste atravessava o telão do CFTV
   };
   for (const [nome, [dx, dy]] of Object.entries(RECUOS)) {
     const o = raiz.getObjectByName(nome); if (!o) { console.warn('objeto não encontrado:', nome); continue; }
@@ -379,6 +381,28 @@ function trocarMonitores(raiz) {
     }
   }, undefined, e => console.warn('monitores não carregaram:', e));
   colocarPerifericos(raiz);
+}
+
+/* ---------- Cadeiras de escritório: troca as 29 "Office Chair" (111 mil triângulos cada) pela versão leve (~10 mil) ----------
+   cadeira.glb está no mesmo referencial da Office Chair.001 exportada do Blender (raiz em x=y=0, com a rotação dela aplicada),
+   então cada nova = matriz da raiz da cadeira antiga × inversa da raiz da .001 sem a translação horizontal. */
+function trocarCadeiras(raiz) {
+  const r1 = raiz.getObjectByName('Office_Chair');
+  if (!r1) { console.warn('cadeira de referência não encontrada'); return; }
+  raiz.updateMatrixWorld(true);
+  const ref = r1.matrixWorld.clone(); ref.elements[12] = 0; ref.elements[14] = 0;
+  const inv = ref.invert();
+  const antigas = [];
+  raiz.traverse(o => { if (o.isMesh && /^Office_Chair\d+$/.test(o.name)) antigas.push(o); });
+  loader.load('modelo/cadeira.glb', g => {
+    for (const velha of antigas) {
+      const nova = g.scene.clone(true);
+      nova.matrixAutoUpdate = false;
+      nova.matrix.multiplyMatrices(velha.parent.matrixWorld, inv);
+      scene.add(nova);
+      velha.visible = false;
+    }
+  }, undefined, e => console.warn('cadeira nova não carregou:', e));
 }
 
 /* ---------- Teclado ABNT2, mouse e mouse pad (imagem XPTO) em cada lugar das mesas do Open Space ---------- */
