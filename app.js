@@ -400,6 +400,10 @@ function trocarCadeiras(raiz) {
       const nova = g.scene.clone(true);
       nova.matrixAutoUpdate = false;
       nova.matrix.multiplyMatrices(r.matrixWorld, inv);
+      // o modelo tem os rodízios 12 cm acima do chão: desce até encostar no piso (carpete a 5 mm)
+      nova.updateMatrixWorld(true);
+      const caixa = new THREE.Box3().setFromObject(nova);
+      nova.matrix.premultiply(new THREE.Matrix4().makeTranslation(0, 0.005 - caixa.min.y, 0));
       scene.add(nova);
     }
   }, undefined, e => console.warn('cadeira nova não carregou:', e));
