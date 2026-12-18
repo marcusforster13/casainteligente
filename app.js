@@ -378,6 +378,33 @@ function trocarMonitores(raiz) {
       scene.add(o);
     }
   }, undefined, e => console.warn('monitores não carregaram:', e));
+  colocarPerifericos(raiz);
+}
+
+/* ---------- Teclado ABNT2, mouse e mouse pad (imagem XPTO) em cada lugar das mesas do Open Space ---------- */
+const PERIFERICOS_ANTIGOS = ['Plane009', 'Plane010', 'Plane011', // mouse pads
+  'keys', 'feet', 'body', 'leds', 'keys001', 'feet001', 'body003', 'leds001', // teclados
+  'wheel', 'buttons', 'body001', 'base', 'wheel001', 'buttons001', 'body002', 'base001', 'body004', // mouses
+  'Laptop', 'screen', 'keyboard', 'sockets']; // notebook que ocupava o lugar do teclado
+function colocarPerifericos(raiz) {
+  for (const n of PERIFERICOS_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; else console.warn('periférico antigo não encontrado:', n); }
+  const texPad = new THREE.TextureLoader().load('img/painel-xpto.jpg');
+  texPad.colorSpace = THREE.SRGBColorSpace; texPad.anisotropy = 8;
+  const geoPad = new THREE.PlaneGeometry(0.21, 0.28).rotateX(-Math.PI / 2); // imagem em pé, topo virado para o monitor
+  const matPad = new THREE.MeshStandardMaterial({ map: texPad, roughness: .85 });
+  const carregar = url => new Promise((ok, erro) => loader.load(url, ok, undefined, erro));
+  Promise.all([carregar('modelo/teclado.glb'), carregar('modelo/mouse.glb')]).then(([teclado, mouse]) => {
+    for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado]) {
+      // grupo local: +z = em direção à pessoa sentada, +x = à direita dela
+      const g = new THREE.Group();
+      g.position.copy(b2t(m.cx + sinal * 0.45, y, TAMPO_Z));
+      g.rotation.y = sinal * Math.PI / 2;
+      g.add(teclado.scene.clone(true));
+      const pad = new THREE.Mesh(geoPad, matPad); pad.position.set(0.36, 0.002, 0); g.add(pad);
+      const ms = mouse.scene.clone(true); ms.position.set(0.36, 0.003, 0.03); g.add(ms);
+      scene.add(g);
+    }
+  }).catch(e => console.warn('periféricos não carregaram:', e));
 }
 
 /* ---------- Portas de vidro do corredor: giram na dobradiça (lado oposto à maçaneta) para dentro das salas ---------- */
