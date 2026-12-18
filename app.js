@@ -145,6 +145,7 @@ loader.load('modelo/casa.glb', gltf => {
   aplicarGrama(raiz);
   aplicarPortoes(raiz);
   criarPainel();
+  fecharFundos(raiz);
   criarTela();
   criarTelao();
   criarTvHall();
@@ -229,6 +230,25 @@ function aplicarPortoes(raiz) {
     m.userData.op = 1; m.userData.transp = false; // faz parte do grupo do teto (some ao abrir)
     o.material = m;
   });
+}
+
+/* ---------- Fundo do prédio: embaixo do bloco vermelho (fundos, y +28.93 no Blender) ficava aberto ---------- */
+// fecha com a mesma parede cinza (CCL Plaster Wall 02 da Vert.016) de ponta a ponta; some junto com o teto, como o bloco
+function fecharFundos(raiz) {
+  const ref = raiz.getObjectByName('Vert016_1'); if (!ref) return;
+  const X0 = -41.14, X1 = 9.75, ALT = 4.36, FUNDO = 28.93 + 0.006, UV_M = 3; // UV_M = repetições da textura por metro, igual às paredes do modelo
+  const g = new THREE.PlaneGeometry(X1 - X0, ALT + 0.02);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (X1 - X0) * UV_M, uv.getY(i) * ALT * UV_M);
+  const mat = ref.material.clone();
+  mat.side = THREE.DoubleSide;
+  mat.userData.op = mat.opacity; mat.userData.transp = mat.transparent;
+  const m = new THREE.Mesh(g, mat);
+  m.name = 'TETO_parede_fundos'; m.castShadow = m.receiveShadow = true;
+  m.position.copy(b2t((X0 + X1) / 2, FUNDO, ALT / 2 - 0.01));
+  m.rotation.y = Math.PI; // olha para fora (+y no Blender = -z no three)
+  scene.add(m);
+  teto.push(m);
 }
 
 /* ---------- Painel XPTO na parede branca da fachada (Vert.072: x 6.47–9.75, y -2.5, z 0–4.36) ---------- */
