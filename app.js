@@ -551,7 +551,29 @@ function portasBanheiro(raiz) {
     m.rotation.y = Math.PI / 2; // olha para +x (lado de fora, hall); a direita da imagem fica em -z
     m.receiveShadow = true; m.name = 'arte_' + nome;
     scene.add(m); porta.attach(m); // acompanha a porta se um dia ela abrir
+    // maçaneta de alavanca dos dois lados, a 1 m do chão, no lado da porta que fica entre as duas
+    const zBorda = nome === 'Vert046' ? c.max.z : c.min.z, sentido = nome === 'Vert046' ? -1 : 1; // alavanca aponta para o meio da porta
+    const zM = zBorda + sentido * 0.07;
+    for (const lado of [1, -1]) {
+      const face = lado > 0 ? c.max.x : c.min.x;
+      const g = criarMacaneta(sentido);
+      g.position.set(face, 1.0, zM);
+      if (lado < 0) g.scale.x = -1; // espelha para o lado de dentro
+      scene.add(g); porta.attach(g);
+    }
   }
+}
+const matMacaneta = new THREE.MeshStandardMaterial({ color: '#c9ccd0', metalness: .9, roughness: .28 });
+function criarMacaneta(sentido) { // eixo x = para fora da porta; alavanca deitada ao longo de z
+  const g = new THREE.Group();
+  const roseta = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 24), matMacaneta);
+  roseta.rotation.z = Math.PI / 2; roseta.position.x = 0.006;
+  const pescoco = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.05, 12), matMacaneta);
+  pescoco.rotation.z = Math.PI / 2; pescoco.position.x = 0.035;
+  const alavanca = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, 0.13), matMacaneta);
+  alavanca.position.set(0.058, 0, sentido * 0.055);
+  for (const p of [roseta, pescoco, alavanca]) { p.castShadow = true; g.add(p); }
+  return g;
 }
 
 /* ---------- Rack de rede: sala da mesa de madeira (x -9.28..-6.42), canto ao lado da porta, de frente para a porta ---------- */
