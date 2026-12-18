@@ -133,6 +133,13 @@ loader.load('modelo/casa.glb', gltf => {
       for (const m of [].concat(o.material)) { m.userData.op = m.opacity; m.userData.transp = m.transparent; }
       teto.push(o);
     }
+    if (o.name === 'Vert056_2') { // vão de vidro da recepção (perto do balcão): insulfilm escuro, só nele
+      const m = o.material = o.material.clone();
+      m.color.set('#0b0e12'); m.metalness = .3; m.roughness = .12;
+      m.transparent = true; m.depthWrite = false; m.opacity = .86;
+      m.userData.transp = true; m.userData.op = m.opacity; // fora de "vidros": as persianas não mexem nele
+      return;
+    }
     for (const m of [].concat(o.material)) {
       if (/glass|vidro/i.test(m.name)) {
         m.transparent = true; m.depthWrite = false; m.opacity = Math.min(m.opacity, .45);
