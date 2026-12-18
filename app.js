@@ -260,14 +260,15 @@ function criarTela() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .45, roughness: .35 });
-  const geo = new THREE.PlaneGeometry(0.673, 1.194);
+  const geo = new THREE.PlaneGeometry(0.673, 1.194), malhas = [];
   // o painel vai de y 2.341 a 2.409 no Blender: um lado olha para o open space (-y), o outro para o escritório (+y)
   for (const [y, virar] of [[2.341 - 0.004, false], [2.409 + 0.004, true]]) {
     const m = new THREE.Mesh(geo, mat);
     m.position.copy(b2t(-2.646, y, 1.435));
     if (virar) m.rotation.y = Math.PI; // -y no Blender = +z no three (frente padrão do plano)
-    scene.add(m);
+    scene.add(m); malhas.push(m);
   }
+  registrarTela('TV · Corredor', 'Feliz Ano Novo', mat, malhas);
 }
 
 /* ---------- Telão do hall (Vert.012): mosaico de câmeras de segurança nos dois lados ---------- */
@@ -276,14 +277,15 @@ function criarTelao() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .55, roughness: .8, metalness: 0 });
-  const geo = new THREE.PlaneGeometry(3.534, 1.297);
+  const geo = new THREE.PlaneGeometry(3.534, 1.297), malhas = [];
   // painel levemente inclinado, normais do modelo invertidas: a superfície do lado +x (open space) fica em x≈-4.807, a do -x (hall) em x≈-4.889
   for (const [x, nx, nz] of [[-4.807 + 0.008, 1, -0.07], [-4.889 - 0.008, -1, 0.07]]) {
     const m = new THREE.Mesh(geo, mat);
     m.position.copy(b2t(x, -0.651, 2.4735));
     m.lookAt(m.position.clone().add(b2t(nx, 0, nz)));
-    scene.add(m);
+    scene.add(m); malhas.push(m);
   }
+  registrarTela('Telão · Câmeras', 'Mosaico do CFTV', mat, malhas);
 }
 
 /* ---------- TV do hall (Vert.068): tela preta com o logo ---------- */
@@ -295,6 +297,28 @@ function criarTvHall() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1.602, 0.901), mat);
   m.position.copy(b2t(-8.098, -2.572 - 0.004, 2.0495)); // a tela olha para -y no Blender = frente padrão do plano
   scene.add(m);
+  registrarTela('TV · Hall', 'Logo XPTO', mat, [m]);
+}
+
+/* ---------- Liga/desliga das telas: desligada = tela preta brilhante; sempre começa ligada ---------- */
+const telas = [];
+function registrarTela(nome, conteudo, mat, malhas) {
+  telas.push({ nome, conteudo, mat, malhas, ligada: true, brilho: mat.emissiveIntensity });
+  desenharCardsTelas();
+}
+function alternarTela(t) {
+  t.ligada = !t.ligada;
+  t.mat.color.set(t.ligada ? '#ffffff' : '#050505');
+  t.mat.emissiveIntensity = t.ligada ? t.brilho : 0;
+  t.mat.roughness = t.ligada ? t.mat.userData.rug ?? t.mat.roughness : (t.mat.userData.rug ??= t.mat.roughness, 0.15);
+  desenharCardsTelas();
+  aviso(`${t.nome}: ${t.ligada ? 'ligada' : 'desligada'}`);
+}
+function desenharCardsTelas() {
+  const box = document.getElementById('telas-cards'); if (!box) return;
+  box.innerHTML = telas.map((t, i) => `<div class="comodo" id="tl-${i}"><div class="comodo-cab">
+    <button class="lamp ${t.ligada ? 'on' : ''}" data-acao="tela">📺</button>
+    <span class="nome">${t.nome}<span class="sub">${t.ligada ? 'Ligada · ' + t.conteudo : 'Desligada'}</span></span></div></div>`).join('');
 }
 
 /* ---------- Ar-condicionado split (modelo do cassino) com gotículas quando está ligado ---------- */
@@ -515,6 +539,7 @@ const NOMES_PORTA = ['Sala 3', 'Sala 2', 'Sala 1', 'Sala 4']; // mesma ordem de 
 abaComodos.innerHTML = COMODOS.map(htmlComodo).join('') + [2, 1, 0, 3].map(i => `<div class="comodo" id="pt-${i}"><div class="comodo-cab">
     <button class="lamp" data-acao="porta" data-i="${i}">🚪</button>
     <span class="nome">Porta · ${NOMES_PORTA[i]}<span class="sub">Fechada</span></span></div></div>`).join('') + `
+  <div id="telas-cards"></div>
   <div class="comodo" id="cm-externa"><div class="comodo-cab">
     <button class="lamp ${E.externa ? 'on' : ''}" data-acao="externa">🏮</button>
     <span class="nome">Iluminação externa<span class="sub">4 postes</span></span></div></div>`;
@@ -522,6 +547,7 @@ abaComodos.innerHTML = COMODOS.map(htmlComodo).join('') + [2, 1, 0, 3].map(i => 
 abaComodos.addEventListener('click', ev => {
   const el = ev.target.closest('[data-acao]'), box = ev.target.closest('.comodo');
   if (!box) return;
+  if (box.id.startsWith('tl-')) { alternarTela(telas[+box.id.slice(3)]); return; }
   if (box.id.startsWith('pt-')) { const pt = portas[+box.id.slice(3)]; if (pt) alternarPorta(pt); else aviso('Aguarde o modelo carregar'); return; }
   const id = box.id.slice(3);
   if (!el) { if (id !== 'externa') selecionar(id, true); return; }
@@ -632,12 +658,15 @@ canvas.addEventListener('pointermove', e => {
   if (e.buttons || !portas.length) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas).concat(ares.flatMap(a => a.malhas)), false).length ? 'pointer' : '';
+  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas).concat(ares.flatMap(a => a.malhas), telas.flatMap(t => t.malhas)), false).length ? 'pointer' : '';
 });
 canvas.addEventListener('pointerup', e => {
   if (!baixo || Math.hypot(e.clientX - baixo[0], e.clientY - baixo[1]) > 5) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
   ray.setFromCamera(ptr, camera);
+  // clicou numa TV/telão? liga/desliga
+  const hitTela = ray.intersectObjects(telas.flatMap(t => t.malhas), false)[0];
+  if (hitTela) { alternarTela(telas.find(t => t.malhas.includes(hitTela.object))); return; }
   // clicou num ar-condicionado? liga/desliga o ar do cômodo
   const hitAr = ray.intersectObjects(ares.flatMap(a => a.malhas), false)[0];
   if (hitAr) {
