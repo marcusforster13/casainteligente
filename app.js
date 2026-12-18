@@ -359,6 +359,26 @@ function animarAres(dt) {
   }
 }
 
+/* ---------- Cópias repetidas desenhadas de uma vez (InstancedMesh) ----------
+   Para cada malha do modelo cria um InstancedMesh com uma instância por posição: 29 cadeiras = 1 desenho por peça,
+   em vez de 29. "matrizes" = posição/rotação/escala de cada cópia no mundo. */
+function instanciar(modelo, matrizes) {
+  modelo.updateMatrixWorld(true);
+  const tmp = new THREE.Matrix4();
+  modelo.traverse(m => {
+    if (!m.isMesh) return;
+    const im = new THREE.InstancedMesh(m.geometry, m.material, matrizes.length);
+    matrizes.forEach((M, i) => im.setMatrixAt(i, tmp.multiplyMatrices(M, m.matrixWorld)));
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere(); // para o descarte fora da câmera considerar todas as cópias
+    im.name = 'inst_' + m.name;
+    scene.add(im);
+  });
+}
+// matriz a partir de posição (Blender), giro em y e escala
+const matrizDe = (posB, rotY, esc = 1) => new THREE.Matrix4().compose(
+  b2t(...posB), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(esc, esc, esc));
+
 /* ---------- Monitores duplos com braço articulado nas mesas do Open Space (substituem os monitores antigos) ---------- */
 const MONITORES_ANTIGOS = ['Vert015', 'Vert009', 'Vert010', 'Vert011', 'Vert017', 'Vert018', // telas
   'Vert007', 'Vert004', 'Vert016', 'Circle', 'Circle001', 'Circle002', 'Circle003', 'Circle004', 'Circle005', 'Circle006', 'Circle007', 'Circle008']; // pés
@@ -372,13 +392,10 @@ const TAMPO_Z = 0.75, ESC_MON = 0.85, AFASTA_TELA = 0.30; // tela a 30 cm do mei
 function trocarMonitores(raiz) {
   for (const n of MONITORES_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; else console.warn('monitor antigo não encontrado:', n); }
   loader.load('modelo/monitores.glb', g => {
-    for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado]) {
-      const o = g.scene.clone(true);
-      o.scale.setScalar(ESC_MON);
-      o.position.copy(b2t(m.cx + sinal * AFASTA_TELA, y, TAMPO_Z));
-      o.rotation.y = sinal * Math.PI / 2; // frente do modelo (+z) virada para a cadeira
-      scene.add(o);
-    }
+    const mats = [];
+    for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado])
+      mats.push(matrizDe([m.cx + sinal * AFASTA_TELA, y, TAMPO_Z], sinal * Math.PI / 2, ESC_MON)); // frente do modelo (+z) virada para a cadeira
+    instanciar(g.scene, mats);
   }, undefined, e => console.warn('monitores não carregaram:', e));
   colocarPerifericos(raiz);
 }
@@ -396,16 +413,14 @@ function trocarCadeiras(raiz) {
   const raizes = [];
   raiz.traverse(o => { if (!o.isMesh && /^Office_Chair\d*$/.test(o.name)) raizes.push(o); });
   loader.load('modelo/cadeira.glb', g => {
-    for (const r of raizes) {
-      const nova = g.scene.clone(true);
-      nova.matrixAutoUpdate = false;
-      nova.matrix.multiplyMatrices(r.matrixWorld, inv);
+    const caixaModelo = new THREE.Box3().setFromObject(g.scene);
+    const mats = raizes.map(r => {
+      const M = new THREE.Matrix4().multiplyMatrices(r.matrixWorld, inv);
       // o modelo tem os rodízios 12 cm acima do chão: desce até encostar no piso (carpete a 5 mm)
-      nova.updateMatrixWorld(true);
-      const caixa = new THREE.Box3().setFromObject(nova);
-      nova.matrix.premultiply(new THREE.Matrix4().makeTranslation(0, 0.005 - caixa.min.y, 0));
-      scene.add(nova);
-    }
+      const caixa = caixaModelo.clone().applyMatrix4(M);
+      return M.premultiply(new THREE.Matrix4().makeTranslation(0, 0.005 - caixa.min.y, 0));
+    });
+    instanciar(g.scene, mats);
   }, undefined, e => console.warn('cadeira nova não carregou:', e));
 }
 
@@ -422,16 +437,14 @@ function colocarPerifericos(raiz) {
   const matPad = new THREE.MeshStandardMaterial({ map: texPad, roughness: .85 });
   const carregar = url => new Promise((ok, erro) => loader.load(url, ok, undefined, erro));
   Promise.all([carregar('modelo/teclado.glb'), carregar('modelo/mouse.glb')]).then(([teclado, mouse]) => {
-    for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado]) {
-      // grupo local: +z = em direção à pessoa sentada, +x = à direita dela
-      const g = new THREE.Group();
-      g.position.copy(b2t(m.cx + sinal * 0.45, y, TAMPO_Z));
-      g.rotation.y = sinal * Math.PI / 2;
-      g.add(teclado.scene.clone(true));
-      const pad = new THREE.Mesh(geoPad, matPad); pad.position.set(0.36, 0.002, 0); g.add(pad);
-      const ms = mouse.scene.clone(true); ms.position.set(0.36, 0.003, 0.03); g.add(ms);
-      scene.add(g);
-    }
+    // posto de trabalho: +z local = em direção à pessoa sentada, +x = à direita dela
+    const postos = [];
+    for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado])
+      postos.push(matrizDe([m.cx + sinal * 0.45, y, TAMPO_Z], sinal * Math.PI / 2));
+    const desloca = (x, y, z) => postos.map(P => P.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)));
+    instanciar(teclado.scene, postos);
+    instanciar(new THREE.Mesh(geoPad, matPad), desloca(0.36, 0.002, 0));
+    instanciar(mouse.scene, desloca(0.36, 0.003, 0.03));
   }).catch(e => console.warn('periféricos não carregaram:', e));
 }
 
