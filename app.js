@@ -522,15 +522,18 @@ function montarPortas(raiz) {
 
 /* ---------- Portas dos banheiros (parede x≈-6.62): arte XPTO no lado de fora (+x); o banheiro fica do lado -x ---------- */
 function portasBanheiro(raiz) {
-  for (const [nome, img] of [['Vert046', 'porta-banheiro-masc.jpg'], ['Vert033', 'porta-banheiro-fem.jpg']]) {
+  const PAREDE_X = -6.63; // face da parede do lado de fora; as portas saíam ~3 cm dela e mostravam a grossura
+  for (const [nome, img] of [['Vert046', 'porta-banheiro-fem.jpg'], ['Vert033', 'porta-banheiro-masc.jpg']]) {
     const porta = raiz.getObjectByName(nome); if (!porta) { console.warn('porta do banheiro não encontrada:', nome); continue; }
-    const c = new THREE.Box3().setFromObject(porta);
+    let c = new THREE.Box3().setFromObject(porta);
+    porta.position.x += PAREDE_X + 0.001 - c.max.x; porta.updateMatrixWorld(true); // face da porta rente à parede
+    c = new THREE.Box3().setFromObject(porta);
     const tex = new THREE.TextureLoader().load('img/' + img);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const m = new THREE.Mesh(new THREE.PlaneGeometry(c.max.z - c.min.z, c.max.y - c.min.y),
       new THREE.MeshStandardMaterial({ map: tex, roughness: .45 }));
-    m.position.set(c.max.x + 0.003, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
+    m.position.set(c.max.x + 0.002, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
     m.rotation.y = Math.PI / 2; // olha para +x (lado de fora, hall); a direita da imagem fica em -z
     m.receiveShadow = true; m.name = 'arte_' + nome;
     scene.add(m); porta.attach(m); // acompanha a porta se um dia ela abrir
