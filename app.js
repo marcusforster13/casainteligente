@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -119,10 +118,9 @@ const lentesPoste = []; // material da lente (Material.057) acende junto
 /* ---------- Carregar o modelo ---------- */
 const teto = [], vidros = [];
 const draco = new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-const ktx2 = new KTX2Loader().setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/').detectSupport(renderer);
-const loader = new GLTFLoader().setDRACOLoader(draco).setKTX2Loader(ktx2);
+const loader = new GLTFLoader().setDRACOLoader(draco);
 const barra = document.getElementById('progresso');
-loader.load(new URLSearchParams(location.search).has('ktx') ? 'modelo/casa_ktx2.glb' : 'modelo/casa.glb', gltf => {
+loader.load('modelo/casa.glb', gltf => {
   const raiz = gltf.scene;
   raiz.traverse(o => {
     if (!o.isMesh) return;
