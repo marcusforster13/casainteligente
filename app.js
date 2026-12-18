@@ -547,11 +547,11 @@ function portasBanheiro(raiz) {
   }
 }
 
-/* ---------- Rack de rede: sala da mesa de madeira (x -9.28..-6.42), canto ao lado da porta, de frente para a sala ---------- */
+/* ---------- Rack de rede: sala da mesa de madeira (x -9.28..-6.42), canto ao lado da porta, de frente para a porta ---------- */
 function colocarRack() {
   loader.load('modelo/rack.glb', g => {
     const r = g.scene;
-    r.rotation.y = Math.PI; // frente do modelo (+z) virada para dentro da sala (-z no three)
+    r.rotation.y = Math.PI / 2; // frente do modelo (+z) virada para +x: fundo na parede oeste, frente para o lado da porta
     r.updateMatrixWorld(true);
     const c = new THREE.Box3().setFromObject(r);
     // encosta na parede do corredor (z -2.5) e na parede oeste (x -9.28), 2 cm de folga
