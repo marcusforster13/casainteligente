@@ -150,6 +150,7 @@ loader.load('modelo/casa.glb', gltf => {
   criarTvHall();
   montarPortas(raiz);
   criarArCondicionados();
+  trocarMonitores(raiz);
   // cópia duplicada da porta da Sala 2 (bloco de vidro com maçaneta) no mesmo vão: ficava parada quando a porta abria
   const dup = raiz.getObjectByName('Plane015'); if (dup) dup.visible = false;
   // TV da sala de trás (Vert.122) atravessava 5 mm a parede e aparecia por trás da TV da sala vizinha: recua 1,2 cm
@@ -354,6 +355,29 @@ function animarAres(dt) {
     }
     P.needsUpdate = true; C.needsUpdate = true;
   }
+}
+
+/* ---------- Monitores duplos com braço articulado nas mesas do Open Space (substituem os monitores antigos) ---------- */
+const MONITORES_ANTIGOS = ['Vert015', 'Vert009', 'Vert010', 'Vert011', 'Vert017', 'Vert018', // telas
+  'Vert007', 'Vert004', 'Vert016', 'Circle', 'Circle001', 'Circle002', 'Circle003', 'Circle004', 'Circle005', 'Circle006', 'Circle007', 'Circle008']; // pés
+// mesas (Blender): centro x do tampo de 1,20 m; cada lado com as posições y das cadeiras
+const MESAS_OPEN = [
+  { cx: -3.02, leste: [0.25, -0.88, -1.82], oeste: [0.43, -0.56, -1.83] },
+  { cx: 0.65,  leste: [0.51, -0.55, -1.64], oeste: [0.43, -0.59, -1.83] },
+  { cx: 3.63,  leste: [0.59, -0.55, -1.74], oeste: [0.43, -0.59, -1.83] },
+];
+const TAMPO_Z = 0.75, ESC_MON = 0.85, AFASTA_TELA = 0.30; // tela a 30 cm do meio da mesa; braço preso no meio
+function trocarMonitores(raiz) {
+  for (const n of MONITORES_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; else console.warn('monitor antigo não encontrado:', n); }
+  loader.load('modelo/monitores.glb', g => {
+    for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado]) {
+      const o = g.scene.clone(true);
+      o.scale.setScalar(ESC_MON);
+      o.position.copy(b2t(m.cx + sinal * AFASTA_TELA, y, TAMPO_Z));
+      o.rotation.y = sinal * Math.PI / 2; // frente do modelo (+z) virada para a cadeira
+      scene.add(o);
+    }
+  }, undefined, e => console.warn('monitores não carregaram:', e));
 }
 
 /* ---------- Portas de vidro do corredor: giram na dobradiça (lado oposto à maçaneta) para dentro das salas ---------- */
