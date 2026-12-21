@@ -838,8 +838,27 @@ const APELIDOS = {
   recepcao: ['recepcao'], hall: ['hall', 'escada'], atrio: ['atrio'], openspace: ['open space', 'openspace', 'espaco aberto', 'open'],
   corredor: ['corredor'], escritorio: ['escritorio', 'sala da tv'], copa: ['copa', 'lounge', 'cozinha'],
   veritas: ['veritas', 'veritaz', 'verita', 'reuniao 1', 'reuniao um', 'sala 1 de reuniao'],
-  tikvah: ['tikvah', 'tikva', 'tik va', 'tic va', 'tiqva', 'tiqueva', 'chicava', 'reuniao 2', 'reuniao dois', 'sala 2 de reuniao'],
+  tikvah: ['tikvah', 'tikva', 'tik va', 'tic va', 'tiqva', 'tiqueva', 'chicava', 'tiqua', 'ticva', 'tikiva', 'tiquiva', 'tica va', 'tique va', 'reuniao 2', 'reuniao dois', 'sala 2 de reuniao'],
 };
+// distância entre palavras, para aceitar o nome escrito um pouco diferente pelo reconhecimento de voz ("tikvá", "veritá"...)
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const NOMES_PROPRIOS = { veritas: ['veritas'], tikvah: ['tikvah', 'tikva'] };
+function salasDaFrase(t) {
+  const ids = Object.keys(APELIDOS).filter(id => APELIDOS[id].some(a => t.includes(' ' + a + ' ') || t.includes(' ' + a)));
+  const pal = t.trim().split(' ');
+  const cands = pal.concat(pal.slice(1).map((w, i) => pal[i] + w)); // palavras soltas e duas juntas ("tic" + "va")
+  for (const [id, nomes] of Object.entries(NOMES_PROPRIOS))
+    if (!ids.includes(id) && cands.some(c => c.length >= 4 && nomes.some(n => distancia(c, n) <= Math.floor(n.length * .3)))) ids.push(id);
+  // "sala de reunião" sem dizer qual: vale para as duas
+  if (!ids.includes('veritas') && !ids.includes('tikvah') && /\breunia/.test(t)) ids.push('veritas', 'tikvah');
+  return ids;
+}
 const semAcento = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const NUMS = { dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, um: 1, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, cem: 100 };
 function numeroDe(t) {
@@ -861,7 +880,10 @@ function falar(chave, extra = '') {
 function interpretar(frase) {
   const t = ' ' + semAcento(frase).replace(/[.,!?]/g, ' ').replace(/\b(jarvis|xpto|assistente|por favor|ok)\b/g, ' ').replace(/\s+/g, ' ') + ' ';
   const desl = /\b(apag|deslig|fech|desativ|desarm|baix)/.test(t), lig = !desl && /\b(acend|lig|abr|ativ|arm|sub)/.test(t);
-  const ids = Object.keys(APELIDOS).filter(id => APELIDOS[id].some(a => t.includes(' ' + a + ' ') || t.includes(' ' + a)));
+  const ids = salasDaFrase(t);
+  // falou de um lugar mas não deu para saber qual: melhor perguntar do que mexer na casa toda
+  const todos = /\b(todas|todos|tudo|geral|luzes|ares|casa|predio)\b/.test(t);
+  const lugarIncerto = !ids.length && !todos && /\b(sala|da|do|na|no)\b/.test(t);
   const cena = n => { const c = CENAS.find(x => x.nome === n); c.f(); aplicarTudo(); };
   // cenas
   if (/\bcinema\b|\bfilme\b/.test(t)) { cena('Cinema'); return 'cena_cinema'; }
@@ -889,14 +911,16 @@ function interpretar(frase) {
     return desl ? 'porta_off' : 'porta_on';
   }
   // ar-condicionado e temperatura
-  const comAr = (ids.length ? ids : COMODOS.map(c => c.id)).filter(id => COMODOS.find(c => c.id === id).ac);
+  const comAr = (ids.length ? ids : todos || !lugarIncerto ? COMODOS.map(c => c.id) : []).filter(id => COMODOS.find(c => c.id === id).ac);
   // número sem o nome da sala ("reunião 1" não é 1 grau)
   const num = numeroDe(ids.reduce((x, id) => APELIDOS[id].reduce((y, ap) => y.split(ap).join(' '), x), t));
   if (!desl && num >= 16 && num <= 30 && /\b(grau|graus|temperatura|ar)\b/.test(t)) {
+    if (!comAr.length) return 'nao_entendi';
     for (const id of comAr) Object.assign(E.comodos[id], { ac: true, set: Math.max(16, Math.min(30, num)) });
     aplicarTudo(); return 'temp';
   }
   if (/\b(ar|ares|ar condicionado|ar-condicionado|climatiza)/.test(t)) {
+    if (!comAr.length) return 'nao_entendi';
     for (const id of comAr) E.comodos[id].ac = !desl;
     aplicarTudo(); return desl ? 'ar_off' : 'ar_on';
   }
@@ -905,6 +929,7 @@ function interpretar(frase) {
   // luzes
   if (desl || lig || /\b(luz|luzes|lampada|ilumina)/.test(t)) {
     if (!desl && !lig && !(num && /por ?cento|%/.test(t))) return 'nao_entendi';
+    if (!ids.length && !todos) return 'nao_entendi'; // "apaga a luz" sem sala reconhecida não apaga o prédio inteiro
     const alvo = ids.length ? ids : COMODOS.map(c => c.id);
     for (const id of alvo) {
       const s = E.comodos[id]; s.luz = !desl;
