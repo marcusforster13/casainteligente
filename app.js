@@ -287,8 +287,26 @@ function criarPainel() {
 }
 
 /* ---------- Tela do corredor (Vert.030: área da tela x -2.98..-2.31, z 0.84..2.03, parede y≈2.38) ---------- */
+const CARROSSEL_TV = ['img/tela-natal.jpg', 'img/tela-anonovo.jpg'], TEMPO_SLIDE = 8000, TEMPO_FADE = 1200;
 function criarTela() {
-  const tex = new THREE.TextureLoader().load('img/tela-anonovo.jpg');
+  // carrossel: cada imagem fica TEMPO_SLIDE na tela e passa para a próxima com uma troca suave (fade)
+  const cv = document.createElement('canvas'); cv.width = 768; cv.height = 1365;
+  const cx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  Promise.all(CARROSSEL_TV.map(src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; })))
+    .then(lista => {
+      const imgs = lista.filter(Boolean); if (!imgs.length) return;
+      let atual = 0;
+      const pintar = (a, b, t) => { cx.globalAlpha = 1; cx.drawImage(a, 0, 0, 768, 1365); if (b) { cx.globalAlpha = t; cx.drawImage(b, 0, 0, 768, 1365); cx.globalAlpha = 1; } tex.needsUpdate = true; };
+      pintar(imgs[0]);
+      if (imgs.length < 2) return;
+      setInterval(() => {
+        const a = imgs[atual], b = imgs[(atual + 1) % imgs.length], t0 = performance.now();
+        atual = (atual + 1) % imgs.length;
+        const passo = () => { const t = Math.min(1, (performance.now() - t0) / TEMPO_FADE); pintar(a, b, t * t * (3 - 2 * t)); if (t < 1) requestAnimationFrame(passo); };
+        requestAnimationFrame(passo);
+      }, TEMPO_SLIDE);
+    });
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .45, roughness: .35 });
@@ -300,7 +318,7 @@ function criarTela() {
     if (virar) m.rotation.y = Math.PI; // -y no Blender = +z no three (frente padrão do plano)
     scene.add(m); malhas.push(m);
   }
-  registrarTela('TV · Corredor', 'Feliz Ano Novo', mat, malhas);
+  registrarTela('TV · Corredor', 'Natal e Ano-Novo', mat, malhas);
 }
 
 /* ---------- Telão do hall (Vert.012): mosaico de câmeras de segurança nos dois lados ---------- */
