@@ -822,7 +822,7 @@ const FALAS = { // chave: [texto, tem MP3?]
   luz_on: ['Pronto, luz acesa.', 1], luz_off: ['Pronto, luz apagada.', 1],
   luzes_on: ['Todas as luzes acesas.', 1], luzes_off: ['Todas as luzes apagadas.', 1],
   ar_on: ['Ar-condicionado ligado.', 1], ar_off: ['Ar-condicionado desligado.', 1], temp: ['Temperatura ajustada.', 1],
-  tv_on: ['TV ligada.', 1], tv_off: ['TV desligada.', 1],
+  tv_on: ['Tevê ligada.', 1], tv_off: ['Tevê desligada.', 1],
   porta_on: ['Porta aberta.', 1], porta_off: ['Porta fechada.', 1],
   teto_on: ['Abrindo o teto.', 1], teto_off: ['Fechando o teto.', 1],
   dia: ['Agora é dia.', 1], noite: ['Agora é noite.', 1],
