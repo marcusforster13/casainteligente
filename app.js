@@ -344,6 +344,7 @@ function alternarTela(t, quieto = false) {
   t.mat.emissiveIntensity = t.ligada ? t.brilho : 0;
   t.mat.roughness = t.ligada ? t.mat.userData.rug ?? t.mat.roughness : (t.mat.userData.rug ??= t.mat.roughness, 0.15);
   desenharCardsTelas();
+  som(t.ligada ? 'tv_liga' : 'tv_desliga');
   if (!quieto) aviso(`${t.nome}: ${t.ligada ? 'ligada' : 'desligada'}`);
 }
 function desenharCardsTelas() {
@@ -746,6 +747,7 @@ let baixo = null;
 canvas.addEventListener('pointerdown', e => baixo = [e.clientX, e.clientY]);
 function alternarPorta(pt) {
   pt.aberta = !pt.aberta;
+  som(pt.aberta ? 'porta_abre' : 'porta_fecha');
   const i = portas.indexOf(pt), card = document.getElementById('pt-' + i);
   if (card) { card.querySelector('.lamp').classList.toggle('on', pt.aberta); card.querySelector('.sub').textContent = pt.aberta ? 'Aberta' : 'Fechada'; }
   aviso(`Porta · ${NOMES_PORTA[i]}: ${pt.aberta ? 'aberta' : 'fechada'}`);
@@ -792,6 +794,23 @@ canvas.addEventListener('pointerup', e => {
   aviso(`${nomeDe(id)}: luz ${E.comodos[id].luz ? 'acesa' : 'apagada'}`);
   aplicarTudo();
 });
+
+/* ---------- Efeitos sonoros (gerados no ElevenLabs, pasta audio/sfx) ---------- */
+const SFX = Object.fromEntries(['interruptor', 'ar_liga', 'ar_desliga', 'tv_liga', 'tv_desliga', 'porta_abre', 'porta_fecha', 'alarme']
+  .map(n => { const a = new Audio(`audio/sfx/${n}.mp3`); a.preload = 'auto'; a.volume = .55; return [n, a]; }));
+function som(n) {
+  const a = SFX[n]; if (!a || performance.now() - (a.ultimo || -1e4) < 250) return; a.ultimo = performance.now(); // várias TVs de uma vez = um som só
+  const c = a.cloneNode(); c.volume = a.volume; c.play().catch(() => {}); }
+let antes = null; // estado da última vez, para tocar o efeito só no que mudou (vale para painel, clique no 3D, cenas e voz)
+function sonsDaMudanca() {
+  const agora = { luz: COMODOS.map(c => E.comodos[c.id].luz).join() + E.externa, ac: COMODOS.map(c => E.comodos[c.id].ac), alarme: E.alarme };
+  if (antes) {
+    if (agora.luz !== antes.luz) som('interruptor');
+    if (agora.ac.some((v, i) => v && !antes.ac[i])) som('ar_liga'); else if (agora.ac.some((v, i) => !v && antes.ac[i])) som('ar_desliga');
+    if (agora.alarme && !antes.alarme) som('alarme');
+  }
+  antes = agora;
+}
 
 /* ---------- Comando de voz ("Jarvis") ----------
    O navegador reconhece a fala (Chrome/Edge, pt-BR, sem servidor). A resposta toca um MP3 gerado no ElevenLabs
@@ -925,6 +944,7 @@ function aplicarVidros() {
 }
 function aplicarTudo(primeira = false) {
   salvar();
+  sonsDaMudanca();
   $('#bt-teto').textContent = E.tetoAberto ? 'Fechar teto' : 'Abrir teto';
   $('#bt-dia').textContent = E.noite ? 'Dia' : 'Noite';
   for (const c of COMODOS) {
