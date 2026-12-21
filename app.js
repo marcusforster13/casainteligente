@@ -157,6 +157,7 @@ loader.load('modelo/casa.glb', gltf => {
   fecharFundos(raiz);
   criarTela();
   criarTelao();
+  criarCameraTorre(raiz);
   criarTvHall();
   montarPortas(raiz);
   criarArCondicionados();
@@ -327,6 +328,7 @@ function criarTelao() {
   const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 776;
   const cx = cv.getContext('2d');
   const tex = new THREE.CanvasTexture(cv);
+  cvTelao = cv; // a janela da CAM 06 copia o quadro dela daqui
   const img = new Image();
   img.onload = () => {
     cx.drawImage(img, 0, 0, 2048, 776);
@@ -365,6 +367,55 @@ function criarTelao() {
   }
   registrarTela('Telão · Câmeras', 'Mosaico do CFTV', mat, malhas);
 }
+
+/* ---------- Torre de vigilância do estacionamento (CanoParte1_Mesh): câmera PTZ girando com LED; clique abre a CAM 06 ---------- */
+let cvTelao = null, ptz = null, ledPtz = null;
+const torreMalhas = [];
+function criarCameraTorre(raiz) {
+  const torre = raiz.getObjectByName('CanoParte1_Mesh');
+  if (!torre) { console.warn('torre de vigilância não encontrada'); return; }
+  torre.traverse(o => { if (o.isMesh) torreMalhas.push(o); });
+  const branco = new THREE.MeshStandardMaterial({ color: '#e9ecef', roughness: .4, metalness: .1 });
+  const escuro = new THREE.MeshStandardMaterial({ color: '#16191e', roughness: .25, metalness: .3 });
+  const vidro = new THREE.MeshStandardMaterial({ color: '#05070a', roughness: .05, metalness: .6, emissive: '#0a1a2a', emissiveIntensity: .6 });
+  const g = new THREE.Group();
+  g.position.set(-23.0, 5.18, 22.62); // em cima da placa do topo do mastro
+  scene.add(g);
+  const add = (pai, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; pai.add(m); torreMalhas.push(m); return m; };
+  add(g, new THREE.CylinderGeometry(.03, .045, .08, 16), escuro, 0, .04, 0);        // base fixa
+  ptz = new THREE.Group(); ptz.position.y = .08; g.add(ptz);                         // parte que gira (pan)
+  add(ptz, new THREE.CylinderGeometry(.06, .06, .05, 24), branco, 0, .025, 0);        // pescoço
+  const cab = new THREE.Group(); cab.position.y = .12; cab.rotation.x = -.22; ptz.add(cab); // cabeça inclinada para o chão (tilt)
+  add(cab, new THREE.BoxGeometry(.11, .10, .26), branco, 0, 0, .02);                 // corpo da câmera
+  add(cab, new THREE.BoxGeometry(.13, .012, .30), branco, 0, .057, .035);            // parassol
+  add(cab, new THREE.CylinderGeometry(.038, .038, .012, 24).rotateX(Math.PI / 2), vidro, 0, 0, .155); // lente
+  add(cab, new THREE.BoxGeometry(.004, .07, .07), escuro, .0555, 0, -.02);           // braço lateral
+  add(cab, new THREE.BoxGeometry(.004, .07, .07), escuro, -.0555, 0, -.02);
+  ledPtz = new THREE.Mesh(new THREE.SphereGeometry(.011, 12, 8), new THREE.MeshBasicMaterial({ color: '#ff2020' }));
+  ledPtz.position.set(.04, .035, .152); cab.add(ledPtz);
+}
+function animarPtz() {
+  if (!ptz) return;
+  const t = performance.now() / 1000;
+  ptz.rotation.y = -0.6 + Math.sin(t * 0.22) * 1.15; // varre o estacionamento devagar, ida e volta
+  ledPtz.visible = Math.floor(t / 0.6) % 2 === 0;
+}
+// janela "ao vivo" da CAM 06: copia o quadro da câmera 6 do telão (com relógio e REC) enquanto está aberta
+const modalCam = document.createElement('div');
+modalCam.id = 'cam06';
+modalCam.innerHTML = `<div class="caixa"><div class="cab"><span>📹 CAM 06 · Estacionamento <i class="vivo">● AO VIVO</i></span><button class="fechar" aria-label="Fechar">✕</button></div>
+  <canvas width="675" height="385"></canvas><div class="sub">Torre de vigilância móvel · câmera PTZ com visão noturna</div></div>`;
+document.body.appendChild(modalCam);
+const cxCam = modalCam.querySelector('canvas').getContext('2d');
+let timerCam = null;
+function abrirCam06() {
+  const desenhar = () => { if (cvTelao) cxCam.drawImage(cvTelao, 1368, 385, 675, 385, 0, 0, 675, 385); };
+  desenhar(); clearInterval(timerCam); timerCam = setInterval(desenhar, 300);
+  modalCam.classList.add('mostra');
+}
+function fecharCam06() { modalCam.classList.remove('mostra'); clearInterval(timerCam); }
+modalCam.addEventListener('click', e => { if (e.target === modalCam || e.target.closest('.fechar')) fecharCam06(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') fecharCam06(); });
 
 /* ---------- TV do hall (Vert.068): tela preta com o logo ---------- */
 function criarTvHall() {
@@ -803,12 +854,14 @@ canvas.addEventListener('pointermove', e => {
   if (e.buttons || !portas.length) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas).concat(ares.flatMap(a => a.malhas), telas.flatMap(t => t.malhas)), false).length ? 'pointer' : '';
+  canvas.style.cursor = ray.intersectObjects(portas.flatMap(p => p.malhas).concat(ares.flatMap(a => a.malhas), telas.flatMap(t => t.malhas), torreMalhas), false).length ? 'pointer' : '';
 });
 canvas.addEventListener('pointerup', e => {
   if (!baixo || Math.hypot(e.clientX - baixo[0], e.clientY - baixo[1]) > 5) return;
   ptr.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
   ray.setFromCamera(ptr, camera);
+  // clicou na torre de vigilância? abre a CAM 06 ao vivo
+  if (torreMalhas.length && ray.intersectObjects(torreMalhas, false).length) { abrirCam06(); return; }
   // clicou numa TV/telão? liga/desliga
   const hitTela = ray.intersectObjects(telas.flatMap(t => t.malhas), false)[0];
   if (hitTela) { alternarTela(telas.find(t => t.malhas.includes(hitTela.object))); return; }
@@ -1115,6 +1168,7 @@ function quadro() {
   const brilhoLente = postes.length ? postes[0].intensity / (90 * 1.3) : 0;
   for (const m of lentesPoste) m.emissiveIntensity = brilhoLente * 3;
 
+  animarPtz();
   renderer.render(scene, camera);
   requestAnimationFrame(quadro);
 }

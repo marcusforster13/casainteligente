@@ -119,3 +119,14 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 #voz-ouvi{font-weight:600;font-size:15px}
 #voz-resp{color:var(--acento);margin:4px 0 6px;font-size:14px;min-height:1em}
 #voz small{color:var(--suave);font-size:11px;line-height:1.4;display:block}
+
+/* janela ao vivo da CAM 06 (clique na torre de vigilância) */
+#cam06{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,7,10,.55);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .25s}
+#cam06.mostra{opacity:1;pointer-events:auto}
+#cam06 .caixa{width:min(100%,760px);background:var(--vidro);border:1px solid var(--borda);border-radius:16px;padding:12px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+#cam06 .cab{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-weight:600}
+#cam06 .vivo{font-style:normal;font-size:11px;color:var(--perigo);margin-left:6px;animation:piscaVivo 1.2s steps(2) infinite}
+@keyframes piscaVivo{50%{opacity:.25}}
+#cam06 canvas{width:100%;height:auto;display:block;border-radius:10px;background:#000}
+#cam06 .fechar{width:32px;height:32px;border-radius:8px;background:rgba(255,255,255,.08);font-size:16px}
+#cam06 .sub{color:var(--suave);font-size:12px;margin-top:8px}
