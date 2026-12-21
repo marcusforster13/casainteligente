@@ -447,7 +447,7 @@ const MESAS_OPEN = [
 ];
 const TAMPO_Z = 0.75, ESC_MON = 0.85, AFASTA_TELA = 0.30; // tela a 30 cm do meio da mesa; braço preso no meio
 function trocarMonitores(raiz) {
-  for (const n of MONITORES_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; else console.warn('monitor antigo não encontrado:', n); }
+  for (const n of MONITORES_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; }
   loader.load('modelo/monitores.glb', g => {
     const mats = [];
     for (const m of MESAS_OPEN) for (const [lado, sinal] of [['leste', 1], ['oeste', -1]]) for (const y of m[lado])
@@ -494,7 +494,7 @@ const PERIFERICOS_ANTIGOS = ['Plane009', 'Plane010', 'Plane011', // mouse pads
   'wheel', 'buttons', 'body001', 'base', 'wheel001', 'buttons001', 'body002', 'base001', 'body004', // mouses
   'Laptop', 'screen', 'keyboard', 'sockets']; // notebook que ocupava o lugar do teclado
 function colocarPerifericos(raiz) {
-  for (const n of PERIFERICOS_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; else console.warn('periférico antigo não encontrado:', n); }
+  for (const n of PERIFERICOS_ANTIGOS) { const o = raiz.getObjectByName(n); if (o) o.visible = false; }
   const texPad = new THREE.TextureLoader().load('img/painel-xpto.jpg');
   texPad.colorSpace = THREE.SRGBColorSpace; texPad.anisotropy = 8;
   const geoPad = new THREE.PlaneGeometry(0.21, 0.28).rotateX(-Math.PI / 2); // imagem em pé, topo virado para o monitor
@@ -835,7 +835,7 @@ const FALAS = { // chave: [texto, tem MP3?]
 };
 // como cada cômodo pode ser chamado (sem acento, minúsculo)
 const APELIDOS = {
-  recepcao: ['recepcao'], hall: ['hall', 'escada'], atrio: ['atrio'], openspace: ['open space', 'openspace', 'espaco aberto', 'open'],
+  recepcao: ['recepcao', 'rececao', 'recessao', 'resepcao', 'recepicao', 'recepiscao'], hall: ['hall', 'escada'], atrio: ['atrio'], openspace: ['open space', 'openspace', 'espaco aberto', 'open'],
   corredor: ['corredor'], escritorio: ['escritorio', 'sala da tv'], copa: ['copa', 'lounge', 'cozinha'],
   veritas: ['veritas', 'veritaz', 'verita', 'reuniao 1', 'reuniao um', 'sala 1 de reuniao'],
   tikvah: ['tikvah', 'tikva', 'tik va', 'tic va', 'tiqva', 'tiqueva', 'chicava', 'tiqua', 'ticva', 'tikiva', 'tiquiva', 'tica va', 'tique va', 'reuniao 2', 'reuniao dois', 'sala 2 de reuniao'],
