@@ -3,6 +3,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /* ---------- Cômodos (coordenadas do Blender: x, y no plano; o piso fica em z=0) ---------- */
 const COMODOS = [
@@ -55,6 +59,13 @@ scene.fog = new THREE.Fog(scene.background, 120, 320);
 
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.3, 800);
 const controls = new OrbitControls(camera, canvas);
+
+/* ---------- Pós-processamento: brilho (bloom) nas luzes, lentes e telas ---------- */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.6, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.48;
 controls.minDistance = 8; controls.maxDistance = 160;
@@ -647,7 +658,7 @@ abaComodos.addEventListener('click', ev => {
   if (box.id.startsWith('tl-')) { alternarTela(telas[+box.id.slice(3)]); return; }
   if (box.id.startsWith('pt-')) { const pt = portas[+box.id.slice(3)]; if (pt) alternarPorta(pt); else aviso('Aguarde o modelo carregar'); return; }
   const id = box.id.slice(3);
-  if (!el) { if (id !== 'externa') selecionar(id, true); return; }
+  if (!el) { if (id !== 'externa') { selecionar(id, true); if (selecionado === id) focarComodo(id); } return; }
   const s = E.comodos[id];
   switch (el.dataset.acao) {
     case 'luz': s.luz = !s.luz; break;
@@ -714,6 +725,14 @@ $('#bt-teto').onclick = () => {
 $('#bt-dia').onclick = () => { E.noite = !E.noite; aplicarTudo(); };
 $('#bt-centro').onclick = () => voar(E.tetoAberto ? VISTAS.aberta : VISTAS.fechada, 1.2);
 
+// voa a câmera para cima do cômodo (abre o teto se estiver fechado)
+function focarComodo(id) {
+  const c = COMODOS.find(x => x.id === id), r = RT[id];
+  if (!E.tetoAberto) { E.tetoAberto = true; aplicarTudo(); }
+  const tam = Math.max(c.x[1] - c.x[0], c.y[1] - c.y[0]);
+  const d = THREE.MathUtils.clamp(tam * 1.15, 9, 22);
+  voar({ pos: r.centro.clone().add(new THREE.Vector3(d * .15, d, d * .75)), alvo: r.centro.clone() }, 1.4);
+}
 const nomeDe = id => COMODOS.find(c => c.id === id)?.nome ?? id;
 let toastT;
 function aviso(txt) {
@@ -1044,7 +1063,8 @@ function quadro() {
   const brilhoLente = postes.length ? postes[0].intensity / (90 * 1.3) : 0;
   for (const m of lentesPoste) m.emissiveIntensity = brilhoLente * 3;
 
-  renderer.render(scene, camera);
+  bloom.strength = THREE.MathUtils.lerp(.3, .6, noiteT); // à noite as luzes brilham mais
+  composer.render(dt);
   requestAnimationFrame(quadro);
 }
 quadro();
@@ -1055,6 +1075,7 @@ function ajustarTela() {
   const painel = innerWidth > 800 ? 354 : 0;
   camera.setViewOffset(innerWidth, innerHeight, painel / 2, 0, innerWidth, innerHeight);
   renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
 }
 addEventListener('resize', ajustarTela);
 ajustarTela();
