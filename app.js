@@ -305,7 +305,35 @@ function criarTela() {
 
 /* ---------- Telão do hall (Vert.012): mosaico de câmeras de segurança nos dois lados ---------- */
 function criarTelao() {
-  const tex = new THREE.TextureLoader().load('img/telao-cftv.jpg');
+  // mosaico desenhado num canvas: por cima da imagem, a cada meio segundo, relógio correndo e bolinha REC piscando em cada câmera
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 776;
+  const cx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  const img = new Image();
+  img.onload = () => {
+    cx.drawImage(img, 0, 0, 2048, 776);
+    const COLS = [6, 687, 1368], LINHAS = [0, 385];
+    const cams = [];
+    for (const y0 of LINHAS) for (const x0 of COLS) {
+      cams.push({ x0, y0, atraso: cams.length % 3 === 2 ? 1000 : 0 });
+    }
+    const dois = n => String(n).padStart(2, '0');
+    const atualizar = () => {
+      const agora = Date.now(), pisca = Math.floor(agora / 600) % 2 === 0;
+      for (const c of cams) {
+        const t = new Date(agora + c.atraso);
+        // apaga o texto antigo copiando por cima um trecho limpo da mesma faixa (a faixa é translúcida, cor fixa ficaria marcada)
+        cx.drawImage(img, c.x0 + 215, c.y0 + 356, 200, 26, c.x0 + 8, c.y0 + 356, 200, 26);
+        cx.fillStyle = '#d6dccf'; cx.font = '15px "Courier New", Consolas, monospace'; cx.textBaseline = 'alphabetic';
+        cx.fillText(`${dois(t.getDate())}/${dois(t.getMonth() + 1)}/${t.getFullYear()}  ${dois(t.getHours())}:${dois(t.getMinutes())}:${dois(t.getSeconds())}`, c.x0 + 11, c.y0 + 374);
+        cx.drawImage(img, c.x0 + 540, c.y0 + 8, 28, 28, c.x0 + 584, c.y0 + 8, 28, 28);
+        if (pisca) { cx.fillStyle = '#ff2a2a'; cx.beginPath(); cx.arc(c.x0 + 598, c.y0 + 22, 7, 0, Math.PI * 2); cx.fill(); }
+      }
+      tex.needsUpdate = true;
+    };
+    atualizar(); setInterval(atualizar, 300);
+  };
+  img.src = 'img/telao-cftv.jpg';
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: .55, roughness: .8, metalness: 0 });
