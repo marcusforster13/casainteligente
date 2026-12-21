@@ -109,3 +109,13 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
   #dica{display:none}
   .marca{font-size:15px}
 }
+
+/* comando de voz */
+#controles-vista #bt-voz.ouvindo{border-color:#ff5d5d;animation:pulsaVoz 1s infinite}
+@keyframes pulsaVoz{0%{box-shadow:0 0 0 0 rgba(255,93,93,.7)}100%{box-shadow:0 0 0 12px rgba(255,93,93,0)}}
+#voz{position:fixed;left:14px;bottom:72px;z-index:12;max-width:380px;padding:12px 14px;border-radius:14px;background:var(--vidro);
+  border:1px solid var(--borda);backdrop-filter:blur(10px);opacity:0;transform:translateY(8px);transition:.25s;pointer-events:none}
+#voz.mostra{opacity:1;transform:none}
+#voz-ouvi{font-weight:600;font-size:15px}
+#voz-resp{color:var(--acento);margin:4px 0 6px;font-size:14px;min-height:1em}
+#voz small{color:var(--suave);font-size:11px;line-height:1.4;display:block}

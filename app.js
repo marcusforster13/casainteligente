@@ -11,7 +11,9 @@ const COMODOS = [
   { id: 'atrio',      nome: 'Átrio',           x: [-4.9, 9.7],   y: [-8, -2.4],   ac: false },
   { id: 'openspace',  nome: 'Open Space',      x: [-4.9, 5.7],   y: [-2.4, 1.2],  ac: true },
   { id: 'corredor',   nome: 'Corredor',        x: [-9.4, 5.7],   y: [1.2, 2.4],   ac: false },
-  { id: 'escritorio', nome: 'Escritório',      x: [-9.4, 5.7],   y: [2.4, 7.3],   ac: true },
+  { id: 'escritorio', nome: 'Escritório',      x: [-9.4, -2.66], y: [2.4, 7.3],   ac: true },
+  { id: 'veritas',    nome: 'Reunião 1 · Veritas', x: [-2.66, 0.82], y: [2.4, 7.3], ac: true },
+  { id: 'tikvah',     nome: 'Reunião 2 · Tikvah',  x: [0.82, 5.7],   y: [2.4, 7.3], ac: true },
   { id: 'copa',       nome: 'Copa / Lounge',   x: [-13, -9.4],   y: [1.2, 7.3],   ac: true },
 ];
 // centro da luminária (cabeça) de cada poste no Blender: x, y, z da face de baixo
@@ -336,13 +338,13 @@ function registrarTela(nome, conteudo, mat, malhas) {
   telas.push({ nome, conteudo, mat, malhas, ligada: true, brilho: mat.emissiveIntensity });
   desenharCardsTelas();
 }
-function alternarTela(t) {
+function alternarTela(t, quieto = false) {
   t.ligada = !t.ligada;
   t.mat.color.set(t.ligada ? '#ffffff' : '#050505');
   t.mat.emissiveIntensity = t.ligada ? t.brilho : 0;
   t.mat.roughness = t.ligada ? t.mat.userData.rug ?? t.mat.roughness : (t.mat.userData.rug ??= t.mat.roughness, 0.15);
   desenharCardsTelas();
-  aviso(`${t.nome}: ${t.ligada ? 'ligada' : 'desligada'}`);
+  if (!quieto) aviso(`${t.nome}: ${t.ligada ? 'ligada' : 'desligada'}`);
 }
 function desenharCardsTelas() {
   const box = document.getElementById('telas-cards'); if (!box) return;
@@ -354,8 +356,8 @@ function desenharCardsTelas() {
 /* ---------- Ar-condicionado split (modelo do cassino) com gotículas quando está ligado ---------- */
 // pos = Blender (x, y, z) do centro do aparelho encostado na parede; rotY gira a frente (-z do modelo) para dentro da sala
 const PONTOS_AR = [
-  { comodo: 'escritorio', nome: 'Sala 4', pos: [0.818 + 0.004, 4.69, 2.45], rotY: -Math.PI / 2 }, // parede atrás das cadeiras da Sala 4
-  { comodo: 'escritorio', nome: 'Sala de reunião', pos: [-2.662 + 0.004, 4.83, 2.45], rotY: -Math.PI / 2 }, // parede oeste da sala das 4 cadeiras
+  { comodo: 'tikvah', nome: 'Tikvah', pos: [0.818 + 0.004, 4.69, 2.45], rotY: -Math.PI / 2 }, // parede atrás das cadeiras da Sala 4
+  { comodo: 'veritas', nome: 'Veritas', pos: [-2.662 + 0.004, 4.83, 2.45], rotY: -Math.PI / 2 }, // parede oeste da sala das 4 cadeiras
   { comodo: 'escritorio', nome: 'Sala da TV', pos: [-6.351 + 0.004, 4.324, 2.62], rotY: -Math.PI / 2 }, // em cima da TV (Vert.100)
   { comodo: 'copa', nome: 'Copa / Lounge', pos: [-12.93 + 0.006, 4.74, 2.62], rotY: -Math.PI / 2 }, // em cima da TV com moldura de madeira (Vert.023)
 ];
@@ -666,7 +668,8 @@ abaComodos.addEventListener('input', ev => {
 
 const CENAS = [
   { ic: '☀️', nome: 'Expediente', desc: 'Todas as luzes em tom neutro, ar a 23°C', f: () => COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: true, brilho: 90, kelvin: 4500, ac: c.ac, set: 23 })) },
-  { ic: '🎬', nome: 'Reunião', desc: 'Escritório com luz baixa, resto apagado', f: () => COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: c.id === 'escritorio' || c.id === 'corredor', brilho: c.id === 'escritorio' ? 35 : 50, kelvin: 3000 })) },
+  { ic: '👥', nome: 'Reunião', desc: 'Veritas e Tikvah com luz neutra e ar a 23°C, resto apagado', f: () => COMODOS.forEach(c => { const r = c.id === 'veritas' || c.id === 'tikvah'; Object.assign(E.comodos[c.id], { luz: r || c.id === 'corredor', brilho: r ? 70 : 40, kelvin: 4000, ac: r }); if (r) E.comodos[c.id].set = 23; }) },
+  { ic: '🎬', nome: 'Cinema', desc: 'Luz quente a 20%, TVs ligadas e ar a 22°C', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: true, brilho: 20, kelvin: 2700, ac: c.ac, set: 22 })); for (const t of telas) if (!t.ligada) alternarTela(t, true); } },
   { ic: '🌙', nome: 'Noite', desc: 'Só recepção e área externa, luz quente', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: c.id === 'recepcao', brilho: 40, kelvin: 2700, ac: false })); E.externa = true; } },
   { ic: '⏻', nome: 'Apagar tudo', desc: 'Desliga luzes e ar-condicionado', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: false, ac: false })); E.externa = false; } },
   { ic: '🔒', nome: 'Saindo', desc: 'Apaga tudo, tranca o portão e arma o alarme', f: () => { COMODOS.forEach(c => Object.assign(E.comodos[c.id], { luz: false, ac: false })); E.portao = true; E.alarme = true; E.externa = true; } },
@@ -789,6 +792,130 @@ canvas.addEventListener('pointerup', e => {
   aviso(`${nomeDe(id)}: luz ${E.comodos[id].luz ? 'acesa' : 'apagada'}`);
   aplicarTudo();
 });
+
+/* ---------- Comando de voz ("Jarvis") ----------
+   O navegador reconhece a fala (Chrome/Edge, pt-BR, sem servidor). A resposta toca um MP3 gerado no ElevenLabs
+   (voz Rafaella, pasta audio/voz); frase sem MP3 ainda é falada pela voz do próprio navegador. */
+const FALAS = { // chave: [texto, tem MP3?]
+  ola: ['Oi! Pode falar.', 1], nao_entendi: ['Desculpe, não entendi. Pode repetir?', 1],
+  luz_on: ['Pronto, luz acesa.', 1], luz_off: ['Pronto, luz apagada.', 1],
+  luzes_on: ['Todas as luzes acesas.', 1], luzes_off: ['Todas as luzes apagadas.', 1],
+  ar_on: ['Ar-condicionado ligado.', 1], ar_off: ['Ar-condicionado desligado.', 1], temp: ['Temperatura ajustada.', 1],
+  tv_on: ['TV ligada.', 0], tv_off: ['TV desligada.', 1],
+  porta_on: ['Porta aberta.', 0], porta_off: ['Porta fechada.', 0],
+  teto_on: ['Abrindo o teto.', 0], teto_off: ['Fechando o teto.', 0],
+  dia: ['Agora é dia.', 0], noite: ['Agora é noite.', 0],
+  cena_expediente: ['Modo expediente ativado. Bom trabalho!', 0], cena_reuniao: ['Modo reunião ativado.', 0],
+  cena_cinema: ['Modo cinema ativado. Bom filme!', 0], cena_noite: ['Modo noite ativado.', 0],
+  tudo_off: ['Desliguei tudo.', 0], saindo: ['Até logo! Alarme armado e porta trancada.', 0],
+  alarme_on: ['Alarme armado.', 0], alarme_off: ['Alarme desarmado.', 0],
+  persiana_on: ['Persianas abertas.', 0], persiana_off: ['Persianas fechadas.', 0],
+  externa_on: ['Luz externa acesa.', 0], externa_off: ['Luz externa apagada.', 0],
+};
+// como cada cômodo pode ser chamado (sem acento, minúsculo)
+const APELIDOS = {
+  recepcao: ['recepcao'], hall: ['hall', 'escada'], atrio: ['atrio'], openspace: ['open space', 'openspace', 'espaco aberto', 'open'],
+  corredor: ['corredor'], escritorio: ['escritorio', 'sala da tv'], copa: ['copa', 'lounge', 'cozinha'],
+  veritas: ['veritas', 'veritaz', 'verita', 'reuniao 1', 'reuniao um', 'sala 1 de reuniao'],
+  tikvah: ['tikvah', 'tikva', 'tik va', 'tic va', 'tiqva', 'tiqueva', 'chicava', 'reuniao 2', 'reuniao dois', 'sala 2 de reuniao'],
+};
+const semAcento = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const NUMS = { dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, um: 1, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, cem: 100 };
+function numeroDe(t) {
+  const d = t.match(/\d+/); if (d) return +d[0];
+  const m = t.match(/\b(dezesseis|dezessete|dezoito|dezenove|vinte|trinta)(?: e (um|dois|tres|quatro|cinco|seis|sete|oito|nove))?\b/);
+  return m ? NUMS[m[1]] + (m[2] ? NUMS[m[2]] : 0) : null;
+}
+let falaAtual = null;
+function falar(chave, extra = '') {
+  const [txt, mp3] = FALAS[chave];
+  aviso(extra ? `${txt} ${extra}` : txt);
+  $('#voz-resp').textContent = txt;
+  speechSynthesis.cancel(); if (falaAtual) falaAtual.pause();
+  return new Promise(ok => {
+    if (mp3) { falaAtual = new Audio(`audio/voz/${chave}.mp3`); falaAtual.onended = falaAtual.onerror = ok; falaAtual.play().catch(ok); }
+    else { const u = new SpeechSynthesisUtterance(txt); u.lang = 'pt-BR'; u.onend = u.onerror = ok; speechSynthesis.speak(u); }
+  });
+}
+function interpretar(frase) {
+  const t = ' ' + semAcento(frase).replace(/[.,!?]/g, ' ').replace(/\b(jarvis|xpto|assistente|por favor|ok)\b/g, ' ').replace(/\s+/g, ' ') + ' ';
+  const desl = /\b(apag|deslig|fech|desativ|desarm|baix)/.test(t), lig = !desl && /\b(acend|lig|abr|ativ|arm|sub)/.test(t);
+  const ids = Object.keys(APELIDOS).filter(id => APELIDOS[id].some(a => t.includes(' ' + a + ' ') || t.includes(' ' + a)));
+  const cena = n => { const c = CENAS.find(x => x.nome === n); c.f(); aplicarTudo(); };
+  // cenas
+  if (/\bcinema\b|\bfilme\b/.test(t)) { cena('Cinema'); return 'cena_cinema'; }
+  if (/\b(expediente|bom dia|hora de trabalhar)\b/.test(t)) { cena('Expediente'); return 'cena_expediente'; }
+  if (/\b(modo|cena) (de )?reuniao\b/.test(t)) { cena('Reunião'); return 'cena_reuniao'; }
+  if (/\b(estou saindo|vou sair|saindo|tchau|ate logo)\b/.test(t)) { cena('Saindo'); return 'saindo'; }
+  if (/\b(boa noite|modo noite|cena noite)\b/.test(t)) { cena('Noite'); return 'cena_noite'; }
+  if (/\b(tudo|todos|geral)\b/.test(t) && desl && !/\bluz|\bluzes/.test(t)) { cena('Apagar tudo'); return 'tudo_off'; }
+  // segurança e vista
+  if (/\balarme\b/.test(t)) { E.alarme = !desl; aplicarTudo(); return desl ? 'alarme_off' : 'alarme_on'; }
+  if (/\b(persiana|cortina)/.test(t)) { E.persianas = desl ? 0 : 100; aplicarTudo(); return desl ? 'persiana_off' : 'persiana_on'; }
+  if (/\bteto\b/.test(t)) { if (E.tetoAberto === desl) $('#bt-teto').click(); return desl ? 'teto_off' : 'teto_on'; }
+  if (/\b(de dia|modo dia|amanhecer|amanhece)\b/.test(t)) { E.noite = false; aplicarTudo(); return 'dia'; }
+  if (/\b(de noite|anoitecer|anoitece|escurece)\b/.test(t)) { E.noite = true; aplicarTudo(); return 'noite'; }
+  // TVs
+  if (/\b(tv|tvs|televis|telao|tela)/.test(t)) {
+    const alvo = telas.filter(x => /telao|camera/.test(t) ? /Telão/.test(x.nome) : /hall/.test(t) ? /Hall/.test(x.nome) : /corredor/.test(t) ? /Corredor/.test(x.nome) : true);
+    for (const x of alvo) if (x.ligada === desl) alternarTela(x, true);
+    return desl ? 'tv_off' : 'tv_on';
+  }
+  // portas das salas
+  if (/\bporta/.test(t)) {
+    const n = numeroDe(t), alvo = n ? portas.filter((p, i) => NOMES_PORTA[i] === 'Sala ' + n) : portas;
+    for (const p of alvo) if (p.aberta === desl) alternarPorta(p);
+    return desl ? 'porta_off' : 'porta_on';
+  }
+  // ar-condicionado e temperatura
+  const comAr = (ids.length ? ids : COMODOS.map(c => c.id)).filter(id => COMODOS.find(c => c.id === id).ac);
+  // número sem o nome da sala ("reunião 1" não é 1 grau)
+  const num = numeroDe(ids.reduce((x, id) => APELIDOS[id].reduce((y, ap) => y.split(ap).join(' '), x), t));
+  if (!desl && num >= 16 && num <= 30 && /\b(grau|graus|temperatura|ar)\b/.test(t)) {
+    for (const id of comAr) Object.assign(E.comodos[id], { ac: true, set: Math.max(16, Math.min(30, num)) });
+    aplicarTudo(); return 'temp';
+  }
+  if (/\b(ar|ares|ar condicionado|ar-condicionado|climatiza)/.test(t)) {
+    for (const id of comAr) E.comodos[id].ac = !desl;
+    aplicarTudo(); return desl ? 'ar_off' : 'ar_on';
+  }
+  // luz externa
+  if (/\b(externa|poste|postes|de fora|jardim|estacionamento)\b/.test(t)) { E.externa = !desl; aplicarTudo(); return desl ? 'externa_off' : 'externa_on'; }
+  // luzes
+  if (desl || lig || /\b(luz|luzes|lampada|ilumina)/.test(t)) {
+    if (!desl && !lig && !(num && /por ?cento|%/.test(t))) return 'nao_entendi';
+    const alvo = ids.length ? ids : COMODOS.map(c => c.id);
+    for (const id of alvo) {
+      const s = E.comodos[id]; s.luz = !desl;
+      if (num && /por ?cento|%/.test(t)) { s.brilho = Math.max(5, Math.min(100, num)); s.luz = true; }
+    }
+    if (ids.length === 1) selecionar(ids[0]);
+    aplicarTudo();
+    return ids.length ? (desl ? 'luz_off' : 'luz_on') : (desl ? 'luzes_off' : 'luzes_on');
+  }
+  return 'nao_entendi';
+}
+window.__voz = interpretar; // permite testar digitando no console
+const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+let ouvindo = false;
+$('#bt-voz').onclick = async () => {
+  if (!Reconhecedor) { aviso('Comando de voz precisa do Chrome ou do Edge'); return; }
+  if (ouvindo) return;
+  const caixa = $('#voz'); caixa.classList.add('mostra'); $('#voz-ouvi').textContent = 'Ouvindo…'; $('#voz-resp').textContent = '';
+  await falar('ola'); // espera a saudação acabar para o microfone não ouvir a própria voz
+  const r = new Reconhecedor(); r.lang = 'pt-BR'; r.interimResults = true; r.maxAlternatives = 1;
+  ouvindo = true; $('#bt-voz').classList.add('ouvindo');
+  let final = '';
+  r.onresult = ev => { const res = ev.results[ev.results.length - 1]; $('#voz-ouvi').textContent = '“' + res[0].transcript + '”'; if (res.isFinal) final = res[0].transcript; };
+  r.onerror = ev => { if (ev.error === 'not-allowed') aviso('Libere o microfone no navegador para usar o comando de voz'); };
+  r.onend = async () => {
+    ouvindo = false; $('#bt-voz').classList.remove('ouvindo');
+    if (!final) { $('#voz-ouvi').textContent = 'Não ouvi nada'; setTimeout(() => caixa.classList.remove('mostra'), 2500); return; }
+    await falar(interpretar(final));
+    setTimeout(() => { if (!ouvindo) caixa.classList.remove('mostra'); }, 3500);
+  };
+  r.start();
+};
 
 /* ---------- Aplicar estado ---------- */
 let noiteT = E.noite ? 1 : 0;
