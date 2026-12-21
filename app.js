@@ -805,12 +805,12 @@ const FALAS = { // chave: [texto, tem MP3?]
   porta_on: ['Porta aberta.', 1], porta_off: ['Porta fechada.', 1],
   teto_on: ['Abrindo o teto.', 1], teto_off: ['Fechando o teto.', 1],
   dia: ['Agora é dia.', 1], noite: ['Agora é noite.', 1],
-  cena_expediente: ['Modo expediente ativado. Bom trabalho!', 1], cena_reuniao: ['Modo reunião ativado.', 0],
-  cena_cinema: ['Modo cinema ativado. Bom filme!', 0], cena_noite: ['Modo noite ativado.', 0],
-  tudo_off: ['Desliguei tudo.', 0], saindo: ['Até logo! Alarme armado e porta trancada.', 0],
-  alarme_on: ['Alarme armado.', 0], alarme_off: ['Alarme desarmado.', 0],
-  persiana_on: ['Persianas abertas.', 0], persiana_off: ['Persianas fechadas.', 0],
-  externa_on: ['Luz externa acesa.', 0], externa_off: ['Luz externa apagada.', 0],
+  cena_expediente: ['Modo expediente ativado. Bom trabalho!', 1], cena_reuniao: ['Modo reunião ativado.', 1],
+  cena_cinema: ['Modo cinema ativado. Bom filme!', 1], cena_noite: ['Modo noite ativado.', 1],
+  tudo_off: ['Desliguei tudo.', 1], saindo: ['Até logo! Alarme armado e porta trancada.', 1],
+  alarme_on: ['Alarme armado.', 1], alarme_off: ['Alarme desarmado.', 1],
+  persiana_on: ['Persianas abertas.', 1], persiana_off: ['Persianas fechadas.', 1],
+  externa_on: ['Luz externa acesa.', 1], externa_off: ['Luz externa apagada.', 1],
 };
 // como cada cômodo pode ser chamado (sem acento, minúsculo)
 const APELIDOS = {
