@@ -796,16 +796,18 @@ canvas.addEventListener('pointerup', e => {
 });
 
 /* ---------- Efeitos sonoros (gerados no ElevenLabs, pasta audio/sfx) ---------- */
-const SFX = Object.fromEntries(['interruptor', 'ar_liga', 'ar_desliga', 'tv_liga', 'tv_desliga', 'porta_abre', 'porta_fecha', 'alarme']
+const SFX = Object.fromEntries(['interruptor', 'luz_liga', 'luz_desliga', 'ar_liga', 'ar_desliga', 'tv_liga', 'tv_desliga', 'porta_abre', 'porta_fecha', 'alarme']
   .map(n => { const a = new Audio(`audio/sfx/${n}.mp3`); a.preload = 'auto'; a.volume = .55; return [n, a]; }));
 function som(n) {
   const a = SFX[n]; if (!a || performance.now() - (a.ultimo || -1e4) < 250) return; a.ultimo = performance.now(); // várias TVs de uma vez = um som só
   const c = a.cloneNode(); c.volume = a.volume; c.play().catch(() => {}); }
 let antes = null; // estado da última vez, para tocar o efeito só no que mudou (vale para painel, clique no 3D, cenas e voz)
 function sonsDaMudanca() {
-  const agora = { luz: COMODOS.map(c => E.comodos[c.id].luz).join() + E.externa, ac: COMODOS.map(c => E.comodos[c.id].ac), alarme: E.alarme };
+  const agora = { luz: [...COMODOS.map(c => E.comodos[c.id].luz), E.externa], ac: COMODOS.map(c => E.comodos[c.id].ac), alarme: E.alarme };
   if (antes) {
-    if (agora.luz !== antes.luz) som('interruptor');
+    const acendeu = agora.luz.some((v, i) => v && !antes.luz[i]), apagou = agora.luz.some((v, i) => !v && antes.luz[i]);
+    if (acendeu || apagou) som('interruptor');
+    if (acendeu) som('luz_liga'); else if (apagou) som('luz_desliga'); // eletricidade ao acender, energia descendo ao apagar
     if (agora.ac.some((v, i) => v && !antes.ac[i])) som('ar_liga'); else if (agora.ac.some((v, i) => !v && antes.ac[i])) som('ar_desliga');
     if (agora.alarme && !antes.alarme) som('alarme');
   }
